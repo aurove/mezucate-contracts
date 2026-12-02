@@ -5,17 +5,27 @@ import {Script} from "forge-std/Script.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
-import {Rewards} from "../src/Rewards.sol";
+import {RewardsFactory} from "../src/RewardsFactory.sol";
 
-/// @notice Deploy {Rewards} for a single Id20 + matching gauge.
-/// @dev Env: ID20, ID20_GAUGE. Optionally BROADCAST via forge script --broadcast.
+/// @notice Deploy {RewardsFactory}, or create a sponsor system if ID20/ID20_GAUGE are set.
+/// @dev Env:
+///      - Optional ID20, ID20_GAUGE → also calls `create`
+///      - Optional SALT (bytes32 hex) → `createDeterministic` instead of `create`
 contract DeployRewardsScript is Script {
-    function run() public returns (Rewards deployed) {
-        address id20 = vm.envAddress("ID20");
-        address gauge = vm.envAddress("ID20_GAUGE");
-
+    function run() public returns (RewardsFactory factory, address rewards) {
         vm.startBroadcast();
-        deployed = new Rewards(IERC20(id20), IId20Gauge(gauge));
+        factory = new RewardsFactory();
+
+        address id20 = vm.envOr("ID20", address(0));
+        address gauge = vm.envOr("ID20_GAUGE", address(0));
+        if (id20 != address(0) && gauge != address(0)) {
+            bytes32 salt = vm.envOr("SALT", bytes32(0));
+            if (salt == bytes32(0)) {
+                rewards = factory.create(IERC20(id20), IId20Gauge(gauge));
+            } else {
+                rewards = factory.createDeterministic(IERC20(id20), IId20Gauge(gauge), salt);
+            }
+        }
         vm.stopBroadcast();
     }
 }

@@ -2,14 +2,23 @@
 
 Foundry workspace for **Mezucate** smart contracts.
 
-## Rewards
+## Rewards systems
 
-`Rewards` accepts **one Id20** from many sponsors:
+`RewardsFactory` deploys **EIP-1167 clones** of `Rewards`. Each clone is a separate sponsor system:
 
-- Sponsors `deposit` Id20 (principal tracked per address)
-- Sponsors `withdraw` only their remaining principal
-- `checkpoint` harvests Id20 gauge yield into the contract; surplus Id20 stays as accrued yield
-- The contract calls `gauge.activate()` in the constructor so held Id20 is reward-eligible
+- Own address and storage (principal / yield accounting)
+- One Id20 + matching Id20 gauge
+- Sponsors `deposit` / `withdraw` principal only; `checkpoint` harvests gauge yield that stays in that clone
+- Clone calls `gauge.activate()` during `initialize`
+
+```bash
+# Deploy factory (and optionally one system)
+ID20=0x… ID20_GAUGE=0x… forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
+
+# Or from an existing factory
+cast send $FACTORY "create(address,address)" $ID20 $GAUGE
+cast send $FACTORY "createDeterministic(address,address,bytes32)" $ID20 $GAUGE $SALT
+```
 
 ```bash
 forge build
@@ -22,12 +31,12 @@ forge fmt
 - solc `0.8.28`, EVM `cancun`
 - optimizer on, `runs = 200`, `via_ir = true`
 - `forge-std` `v1.16.1`
-- OpenZeppelin Contracts `v5.4.0` (SafeERC20 / ReentrancyGuard)
+- OpenZeppelin Contracts `v5.4.0` (Clones, SafeERC20, ReentrancyGuard)
 
 ## Layout
 
 ```
-src/           Rewards + minimal Id20/gauge interfaces
+src/           Rewards, RewardsFactory, minimal Id20/gauge interfaces
 test/          Foundry tests + mocks
 script/        deploy scripts
 lib/           forge dependencies (git submodules)
