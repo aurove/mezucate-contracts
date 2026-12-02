@@ -12,9 +12,9 @@ import {IAuroveId20} from "./interfaces/IAuroveId20.sol";
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 
 /// @title Rewards
-/// @notice Sponsor system for one Id20. Deposits mint transferable position NFTs that stay
-///         locked until the next Id20Gauge weekly epoch (same cadence as reward eligibility).
-///         After unlock, principal may be withdrawn; harvested yield stays in this contract.
+/// @notice Sponsor system for one Id20. Deposits mint transferable position NFTs locked for
+///         `lockEpochs` weekly epochs (set at initialize, max 26 ≈ 6 months). After unlock,
+///         principal may be withdrawn; harvested yield stays in this contract.
 /// @dev Deploy via {RewardsFactory} as an EIP-1167 clone. Each clone has its own address and
 ///      accounting. `initialize` activates the clone on the Id20 gauge.
 contract Rewards is IERC721, ReentrancyGuard {
@@ -22,6 +22,9 @@ contract Rewards is IERC721, ReentrancyGuard {
 
     /// @notice Weekly epoch length — matches Id20Gauge / RewardsBook.
     uint256 public constant EPOCH_DURATION = 1 weeks;
+
+    /// @notice Maximum lock length in epochs (26 weeks ≈ 6 months).
+    uint256 public constant MAX_LOCK_EPOCHS = 26;
 
     /// @dev Address of the logic contract; clones differ and may call `initialize`.
     address private immutable _IMPLEMENTATION;
@@ -31,6 +34,9 @@ contract Rewards is IERC721, ReentrancyGuard {
 
     /// @notice Id20 gauge that indexes rewards for this holder (set once in `initialize`).
     IId20Gauge public gauge;
+
+    /// @notice Epochs each new deposit stays locked (`unlockEpoch = currentEpoch + lockEpochs`).
+    uint64 public lockEpochs;
 
     /// @notice Aggregate sponsor principal still owed (excludes harvested yield).
     uint256 public totalPrincipal;
@@ -61,6 +67,7 @@ contract Rewards is IERC721, ReentrancyGuard {
     error ZeroAmount();
     error AlreadyInitialized();
     error NotClone();
+    error InvalidLockEpochs(uint256 lockEpochs, uint256 maxLockEpochs);
     error GaugeMismatch(address expectedId20, address gaugeId20);
     error InsufficientPrincipal(uint256 tokenId, uint256 amount, uint256 requested);
     error PositionLocked(uint256 tokenId, uint256 unlockEpoch, uint256 currentEpoch);
@@ -70,7 +77,9 @@ contract Rewards is IERC721, ReentrancyGuard {
     error NotApprovedOrOwner(address caller, uint256 tokenId);
     error InvalidReceiver();
 
-    event Initialized(address indexed id20, address indexed gauge, string name, string symbol);
+    event Initialized(
+        address indexed id20, address indexed gauge, uint256 lockEpochs, string name, string symbol
+    );
     event Deposited(
         address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 unlockEpoch
     );
@@ -86,13 +95,23 @@ contract Rewards is IERC721, ReentrancyGuard {
         initialized = true;
     }
 
-    /// @notice Configure this clone for one Id20 + gauge, set NFT metadata, activate on the gauge.
-    function initialize(IERC20 id20_, IId20Gauge gauge_, string memory name_, string memory symbol_)
-        external
-    {
+    /// @notice Configure this clone for one Id20 + gauge, set lock length and NFT metadata,
+    ///         then activate on the gauge.
+    /// @param lockEpochs_ Epochs each deposit stays locked; must be in `[1, MAX_LOCK_EPOCHS]`
+    ///        (26 weeks ≈ 6 months).
+    function initialize(
+        IERC20 id20_,
+        IId20Gauge gauge_,
+        uint256 lockEpochs_,
+        string memory name_,
+        string memory symbol_
+    ) external {
         if (address(this) == _IMPLEMENTATION) revert NotClone();
         if (initialized) revert AlreadyInitialized();
         if (address(id20_) == address(0) || address(gauge_) == address(0)) revert ZeroAddress();
+        if (lockEpochs_ == 0 || lockEpochs_ > MAX_LOCK_EPOCHS) {
+            revert InvalidLockEpochs(lockEpochs_, MAX_LOCK_EPOCHS);
+        }
 
         address gaugeToken = gauge_.id20();
         if (gaugeToken != address(id20_)) revert GaugeMismatch(address(id20_), gaugeToken);
@@ -100,12 +119,13 @@ contract Rewards is IERC721, ReentrancyGuard {
         initialized = true;
         id20 = id20_;
         gauge = gauge_;
+        lockEpochs = uint64(lockEpochs_);
         _name = name_;
         _symbol = symbol_;
 
         gauge_.activate();
 
-        emit Initialized(address(id20_), address(gauge_), name_, symbol_);
+        emit Initialized(address(id20_), address(gauge_), lockEpochs_, name_, symbol_);
     }
 
     /// @notice Current weekly epoch (`block.timestamp / 1 weeks`), matching Id20Gauge.
@@ -157,7 +177,7 @@ contract Rewards is IERC721, ReentrancyGuard {
         address sponsor = msg.sender;
         id20.safeTransferFrom(sponsor, address(this), amount);
 
-        uint256 unlockEpoch = currentEpoch() + 1;
+        uint256 unlockEpoch = currentEpoch() + lockEpochs;
         tokenId = ++_nextTokenId;
 
         _positions[tokenId] =

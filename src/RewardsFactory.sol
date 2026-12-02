@@ -9,7 +9,7 @@ import {Rewards} from "./Rewards.sol";
 
 /// @title RewardsFactory
 /// @notice Deploys gas-efficient EIP-1167 clones of {Rewards}. Each clone is a separate
-///         sponsor system with its own address, locked transferable positions, and accounting.
+///         sponsor system with its own address, lock length, transferable positions, and accounting.
 contract RewardsFactory {
     using Clones for address;
 
@@ -28,6 +28,7 @@ contract RewardsFactory {
         address indexed rewards,
         address indexed id20,
         address indexed gauge,
+        uint256 lockEpochs,
         address creator,
         bytes32 salt
     );
@@ -51,31 +52,40 @@ contract RewardsFactory {
         return implementation.predictDeterministicAddress(salt, address(this));
     }
 
-    /// @notice Deploy a new sponsor system for `id20_` / `gauge_` (cheapest path).
-    function create(IERC20 id20_, IId20Gauge gauge_) external returns (address rewards) {
+    /// @notice Deploy a new sponsor system with `lockEpochs_` (1..26 weekly epochs).
+    function create(IERC20 id20_, IId20Gauge gauge_, uint256 lockEpochs_)
+        external
+        returns (address rewards)
+    {
         rewards = implementation.clone();
-        _initializeAndIndex(rewards, id20_, gauge_, bytes32(0));
+        _initializeAndIndex(rewards, id20_, gauge_, lockEpochs_, bytes32(0));
     }
 
     /// @notice Deploy a new sponsor system at a CREATE2 address derived from `salt`.
-    function createDeterministic(IERC20 id20_, IId20Gauge gauge_, bytes32 salt)
+    function createDeterministic(IERC20 id20_, IId20Gauge gauge_, uint256 lockEpochs_, bytes32 salt)
         external
         returns (address rewards)
     {
         rewards = implementation.cloneDeterministic(salt);
-        _initializeAndIndex(rewards, id20_, gauge_, salt);
+        _initializeAndIndex(rewards, id20_, gauge_, lockEpochs_, salt);
     }
 
-    function _initializeAndIndex(address rewards, IERC20 id20_, IId20Gauge gauge_, bytes32 salt)
-        private
-    {
-        if (address(id20_) == address(0) || address(gauge_) == address(0)) revert ZeroAddress();
+    function _initializeAndIndex(
+        address rewards,
+        IERC20 id20_,
+        IId20Gauge gauge_,
+        uint256 lockEpochs_,
+        bytes32 salt
+    ) private {
+        if (address(id20_) == address(0) || address(gauge_) == address(0)) {
+            revert ZeroAddress();
+        }
 
-        Rewards(rewards).initialize(id20_, gauge_, "Mezucate Rewards", "mRWD");
+        Rewards(rewards).initialize(id20_, gauge_, lockEpochs_, "Mezucate Rewards", "mRWD");
 
         isSystem[rewards] = true;
         _systemsById20[address(id20_)].push(rewards);
 
-        emit RewardsCreated(rewards, address(id20_), address(gauge_), msg.sender, salt);
+        emit RewardsCreated(rewards, address(id20_), address(gauge_), lockEpochs_, msg.sender, salt);
     }
 }

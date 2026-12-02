@@ -8,15 +8,15 @@ Foundry workspace for **Mezucate** smart contracts.
 
 - Own address and storage
 - One Id20 + matching Id20 gauge
-- `deposit` mints a **transferable position NFT** locked until the **next weekly reward epoch** (`block.timestamp / 1 weeks + 1`, same cadence as Id20Gauge eligibility)
+- **`lockEpochs` set at initialize** — each deposit locks for that many weekly epochs (`1 … 26`, max ≈ 6 months)
+- `deposit` mints a transferable position NFT with `unlockEpoch = currentEpoch + lockEpochs`
 - After unlock, `withdraw(tokenId, amount)` returns principal only; `checkpoint` harvests gauge yield that stays in that clone
-- Positions transfer with standard ERC721 `transferFrom` / `safeTransferFrom` (lock travels with the NFT)
 
 ```bash
-# Deploy factory (and optionally one system)
-ID20=0x… ID20_GAUGE=0x… forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
+ID20=0x… ID20_GAUGE=0x… LOCK_EPOCHS=4 \
+  forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
 
-cast send $FACTORY "create(address,address)" $ID20 $GAUGE
+cast send $FACTORY "create(address,address,uint256)" $ID20 $GAUGE 4
 ```
 
 ```bash
@@ -32,13 +32,4 @@ forge fmt
 - `forge-std` `v1.16.1`
 - OpenZeppelin Contracts `v5.4.0`
 
-## Layout
-
-```
-src/           Rewards, RewardsFactory, minimal Id20/gauge interfaces
-test/          Foundry tests + mocks
-script/        deploy scripts
-lib/           forge dependencies (git submodules)
-```
-
-Parent project: [`aurove/mezucate`](https://github.com/aurove/mezucate) (this repo is nested at `contracts/`).
+Parent project: [`aurove/mezucate`](https://github.com/aurove/mezucate).

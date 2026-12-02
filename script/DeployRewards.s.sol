@@ -9,7 +9,7 @@ import {RewardsFactory} from "../src/RewardsFactory.sol";
 
 /// @notice Deploy {RewardsFactory}, or create a sponsor system if ID20/ID20_GAUGE are set.
 /// @dev Env:
-///      - Optional ID20, ID20_GAUGE → also calls `create`
+///      - Optional ID20, ID20_GAUGE, LOCK_EPOCHS (default 1) → also calls `create`
 ///      - Optional SALT (bytes32 hex) → `createDeterministic` instead of `create`
 contract DeployRewardsScript is Script {
     function run() public returns (RewardsFactory factory, address rewards) {
@@ -19,11 +19,13 @@ contract DeployRewardsScript is Script {
         address id20 = vm.envOr("ID20", address(0));
         address gauge = vm.envOr("ID20_GAUGE", address(0));
         if (id20 != address(0) && gauge != address(0)) {
+            uint256 lockEpochs = vm.envOr("LOCK_EPOCHS", uint256(1));
             bytes32 salt = vm.envOr("SALT", bytes32(0));
             if (salt == bytes32(0)) {
-                rewards = factory.create(IERC20(id20), IId20Gauge(gauge));
+                rewards = factory.create(IERC20(id20), IId20Gauge(gauge), lockEpochs);
             } else {
-                rewards = factory.createDeterministic(IERC20(id20), IId20Gauge(gauge), salt);
+                rewards =
+                    factory.createDeterministic(IERC20(id20), IId20Gauge(gauge), lockEpochs, salt);
             }
         }
         vm.stopBroadcast();
