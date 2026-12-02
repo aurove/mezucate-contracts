@@ -197,7 +197,7 @@ contract RewardsTest is Test {
         Rewards(impl).initialize(token, gauge, registry, LOCK_EPOCHS);
     }
 
-    function test_CheckpointClaimsGaugeYieldToContract() public {
+    function test_ClaimGaugeRewardsPullsYieldIntoVault() public {
         vm.prank(alice);
         uint256 tokenId = rewards.deposit(100 ether);
 
@@ -205,8 +205,8 @@ contract RewardsTest is Test {
         token.approve(address(gauge), 30 ether);
         gauge.fundClaimable(address(rewards), 30 ether);
 
-        (uint256 harvested, uint256 claimed) = rewards.checkpoint();
-        assertEq(harvested, 0);
+        // Anyone can trigger the pull; gauge.claim still runs as the Rewards contract.
+        uint256 claimed = rewards.claimGaugeRewards();
         assertEq(claimed, 30 ether);
         assertEq(rewards.accruedYield(), 30 ether);
 
@@ -216,3 +216,4 @@ contract RewardsTest is Test {
         assertEq(rewards.accruedYield(), 30 ether);
     }
 }
+

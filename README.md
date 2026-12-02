@@ -14,7 +14,8 @@ RewardsFactory
 - **`Rewards`**: EIP-1167 clone per system; holds Id20, `totalPrincipal` for yield split only
 - **`lockEpochs`**: set at system create, `1…26` weekly epochs (max ≈ 6 months)
 - Positions transfer on the registry; no per-owner principal mirror on Rewards
-- Gauge yield harvested via `checkpoint` stays in the Rewards clone
+- Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
+- Permissionless `claimGaugeRewards` pulls this system's gauge accrual into the vault (yield stays)
 
 ```bash
 ID20=0x… ID20_GAUGE=0x… LOCK_EPOCHS=4 \

@@ -6,7 +6,6 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-import {IAuroveId20} from "./interfaces/IAuroveId20.sol";
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
 
@@ -14,8 +13,11 @@ import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
 /// @notice Sponsor system for one Id20. Deposits mint positions on the central
 ///         {PositionRegistry} (ownership / amount / unlock live only there). This contract
 ///         holds Id20, tracks aggregate `totalPrincipal` for yield separation, and pays out
-///         principal on unlock. Harvested gauge yield stays here.
+///         principal on unlock. Gauge yield claimed here stays as surplus Id20.
 /// @dev Deploy via {RewardsFactory} as an EIP-1167 clone. `initialize` activates on the Id20 gauge.
+///      Id20 gauge index checkpointing runs on Id20 transfers; upstream harvest is permissionless
+///      via `Id20.claimRewards()`. This contract only exposes `claimGaugeRewards` so keepers can
+///      pull this system's accrued gauge Id20 into the vault (gauge.claim requires msg.sender = this).
 contract Rewards is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -57,6 +59,7 @@ contract Rewards is ReentrancyGuard {
     error PositionLocked(uint256 tokenId, uint256 unlockEpoch, uint256 currentEpoch);
     error Insolvency(uint256 balance, uint256 totalPrincipal_);
     error NotPositionOwner(address caller, uint256 tokenId);
+    error NoGaugeRewards();
 
     event Initialized(
         address indexed id20, address indexed gauge, address indexed registry, uint256 lockEpochs
@@ -67,9 +70,7 @@ contract Rewards is ReentrancyGuard {
     event Withdrawn(
         address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 amountRemaining
     );
-    event Checkpointed(
-        address indexed caller, uint256 harvested, uint256 claimed, uint256 yieldBalance
-    );
+    event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 yieldBalance);
 
     constructor() {
         _IMPLEMENTATION = address(this);
@@ -170,25 +171,14 @@ contract Rewards is ReentrancyGuard {
         emit Withdrawn(sponsor, tokenId, amount, remaining);
     }
 
-    /// @notice Harvest upstream rewards into the gauge (best-effort), then claim this clone's accrual.
-    function checkpoint() external nonReentrant returns (uint256 harvested, uint256 claimed) {
-        harvested = _harvestUpstream();
-        claimed = _claimGaugeRewards();
-        emit Checkpointed(msg.sender, harvested, claimed, accruedYield());
-    }
-
-    function _harvestUpstream() private returns (uint256 harvested) {
-        try IAuroveId20(address(id20)).claimRewards() returns (uint256 claimedAmount) {
-            return claimedAmount;
-        } catch {
-            return 0;
-        }
-    }
-
-    function _claimGaugeRewards() private returns (uint256 claimed) {
+    /// @notice Permissionless pull of this system's accrued Id20 gauge rewards into the vault.
+    /// @dev Upstream harvest (`Id20.claimRewards`) is a separate external call. Gauge index
+    ///      updates already run on Id20 transfers.
+    function claimGaugeRewards() external nonReentrant returns (uint256 claimed) {
         IId20Gauge.AccountState memory state = gauge.accountState(address(this));
-        if (state.claimableReward == 0) return 0;
-        return gauge.claim(address(this));
+        if (state.claimableReward == 0) revert NoGaugeRewards();
+        claimed = gauge.claim(address(this));
+        emit GaugeRewardsClaimed(msg.sender, claimed, accruedYield());
     }
 
     function _toUint128(uint256 value) private pure returns (uint128) {
