@@ -1,0 +1,38 @@
+# Mezucate contracts — Foundry
+# solc 0.8.28, optimizer on / runs 200, via_ir true, evm cancun (Mezo-compatible).
+[profile.default]
+src = "src"
+out = "out"
+test = "test"
+script = "script"
+cache_path = "cache_forge"
+libs = ["lib"]
+auto_detect_solc = false
+offline = false
+solc_version = "0.8.28"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+auto_detect_remappings = false
+remappings = [
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+  "forge-std/=lib/forge-std/src/",
+]
+fs_permissions = [{ access = "read", path = "./" }]
+
+[rpc_endpoints]
+mezo_testnet = "${MEZO_TESTNET_RPC_URL}"
+mezo_mainnet = "${MEZO_MAINNET_RPC_URL}"
+
+[etherscan]
+testnet = { key = "empty", chain = 31611, url = "https://api.explorer.test.mezo.org/api" }
+mainnet = { key = "empty", chain = 31612, url = "https://api.explorer.mezo.org/api" }
+
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+multiline_func_header = "attributes_first"
+quote_style = "double"
+sort_imports = false

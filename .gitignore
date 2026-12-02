@@ -1,0 +1,18 @@
+# Foundry
+cache_forge/
+out/
+broadcast/
+
+# Dotenv
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Coverage
+lcov.info
+coverage/
