@@ -6,18 +6,17 @@ Foundry workspace for **Mezucate** smart contracts.
 
 `RewardsFactory` deploys **EIP-1167 clones** of `Rewards`. Each clone is a separate sponsor system:
 
-- Own address and storage (principal / yield accounting)
+- Own address and storage
 - One Id20 + matching Id20 gauge
-- Sponsors `deposit` / `withdraw` principal only; `checkpoint` harvests gauge yield that stays in that clone
-- Clone calls `gauge.activate()` during `initialize`
+- `deposit` mints a **transferable position NFT** locked until the **next weekly reward epoch** (`block.timestamp / 1 weeks + 1`, same cadence as Id20Gauge eligibility)
+- After unlock, `withdraw(tokenId, amount)` returns principal only; `checkpoint` harvests gauge yield that stays in that clone
+- Positions transfer with standard ERC721 `transferFrom` / `safeTransferFrom` (lock travels with the NFT)
 
 ```bash
 # Deploy factory (and optionally one system)
 ID20=0x… ID20_GAUGE=0x… forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
 
-# Or from an existing factory
 cast send $FACTORY "create(address,address)" $ID20 $GAUGE
-cast send $FACTORY "createDeterministic(address,address,bytes32)" $ID20 $GAUGE $SALT
 ```
 
 ```bash
@@ -31,7 +30,7 @@ forge fmt
 - solc `0.8.28`, EVM `cancun`
 - optimizer on, `runs = 200`, `via_ir = true`
 - `forge-std` `v1.16.1`
-- OpenZeppelin Contracts `v5.4.0` (Clones, SafeERC20, ReentrancyGuard)
+- OpenZeppelin Contracts `v5.4.0`
 
 ## Layout
 

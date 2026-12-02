@@ -9,7 +9,7 @@ import {Rewards} from "./Rewards.sol";
 
 /// @title RewardsFactory
 /// @notice Deploys gas-efficient EIP-1167 clones of {Rewards}. Each clone is a separate
-///         sponsor system with its own address and principal/yield accounting.
+///         sponsor system with its own address, locked transferable positions, and accounting.
 contract RewardsFactory {
     using Clones for address;
 
@@ -52,14 +52,12 @@ contract RewardsFactory {
     }
 
     /// @notice Deploy a new sponsor system for `id20_` / `gauge_` (cheapest path).
-    /// @return rewards Address of the initialized Rewards clone.
     function create(IERC20 id20_, IId20Gauge gauge_) external returns (address rewards) {
         rewards = implementation.clone();
         _initializeAndIndex(rewards, id20_, gauge_, bytes32(0));
     }
 
     /// @notice Deploy a new sponsor system at a CREATE2 address derived from `salt`.
-    /// @dev Reverts if `salt` was already used with this factory.
     function createDeterministic(IERC20 id20_, IId20Gauge gauge_, bytes32 salt)
         external
         returns (address rewards)
@@ -73,7 +71,7 @@ contract RewardsFactory {
     {
         if (address(id20_) == address(0) || address(gauge_) == address(0)) revert ZeroAddress();
 
-        Rewards(rewards).initialize(id20_, gauge_);
+        Rewards(rewards).initialize(id20_, gauge_, "Mezucate Rewards", "mRWD");
 
         isSystem[rewards] = true;
         _systemsById20[address(id20_)].push(rewards);
