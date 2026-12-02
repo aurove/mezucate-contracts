@@ -10,10 +10,10 @@ RewardsFactory
 └── Rewards clones (per Id20 + lockEpochs)    ← hold Id20 / yield accounting
 ```
 
-- **`PositionRegistry`**: single NFT registry for every sponsor position across all systems
-- **`Rewards`**: EIP-1167 clone per sponsor system; deposits mint on the registry; withdraw burns/reduces there
+- **`PositionRegistry`**: single NFT registry — ownership, amount, unlock epoch (source of truth)
+- **`Rewards`**: EIP-1167 clone per system; holds Id20, `totalPrincipal` for yield split only
 - **`lockEpochs`**: set at system create, `1…26` weekly epochs (max ≈ 6 months)
-- Positions are transferable on the registry; lock and system binding travel with the NFT
+- Positions transfer on the registry; no per-owner principal mirror on Rewards
 - Gauge yield harvested via `checkpoint` stays in the Rewards clone
 
 ```bash

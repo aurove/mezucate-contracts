@@ -4,11 +4,10 @@ pragma solidity ^0.8.28;
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 
 import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
-import {IRewardsPositionAccounting} from "./interfaces/IRewardsPositionAccounting.sol";
 
 /// @title PositionRegistry
-/// @notice Central ERC721 registry for all Mezucate sponsor positions. Each Rewards system
-///         mints/burns here; transfers keep per-system principal accounting in sync via hook.
+/// @notice Central ERC721 registry for all Mezucate sponsor positions. Ownership, amount, and
+///         unlock epoch are tracked only here; Rewards systems mint/reduce and hold the Id20.
 contract PositionRegistry is ERC721, IPositionRegistry {
     /// @notice Weekly epoch length — matches Id20Gauge / Rewards.
     uint256 public constant EPOCH_DURATION = 1 weeks;
@@ -127,20 +126,13 @@ contract PositionRegistry is ERC721, IPositionRegistry {
         emit PositionReduced(msg.sender, tokenId, amount, remaining);
     }
 
-    /// @dev Keep Rewards principal mirrors in sync on user transfers (not mint/burn).
+    /// @dev Clear position metadata when the NFT is burned.
     function _update(address to, uint256 tokenId, address auth)
         internal
         override
         returns (address from)
     {
         from = super._update(to, tokenId, auth);
-
-        if (from != address(0) && to != address(0)) {
-            Position memory position = _positions[tokenId];
-            IRewardsPositionAccounting(position.system)
-                .onPositionTransfer(from, to, position.amount);
-        }
-
         if (to == address(0) && from != address(0)) {
             delete _positions[tokenId];
         }

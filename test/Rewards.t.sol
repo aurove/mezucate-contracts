@@ -130,8 +130,10 @@ contract RewardsTest is Test {
         registry.transferFrom(alice, bob, tokenId);
 
         assertEq(registry.ownerOf(tokenId), bob);
-        assertEq(rewards.principalOf(alice), 0);
-        assertEq(rewards.principalOf(bob), 75 ether);
+        (, uint128 amount,) = registry.positions(tokenId);
+        assertEq(amount, 75 ether);
+        // Aggregate principal on the system is unchanged by NFT transfer.
+        assertEq(rewards.totalPrincipal(), 75 ether);
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -145,6 +147,7 @@ contract RewardsTest is Test {
         vm.prank(bob);
         rewards.withdraw(tokenId, 75 ether);
         assertEq(token.balanceOf(bob), 1_000 ether + 75 ether);
+        assertEq(rewards.totalPrincipal(), 0);
     }
 
     function test_WithdrawAfterUnlockReturnsPrincipalOnly() public {

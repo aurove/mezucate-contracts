@@ -9,15 +9,14 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {IAuroveId20} from "./interfaces/IAuroveId20.sol";
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
-import {IRewardsPositionAccounting} from "./interfaces/IRewardsPositionAccounting.sol";
 
 /// @title Rewards
 /// @notice Sponsor system for one Id20. Deposits mint positions on the central
-///         {PositionRegistry}. Positions lock for `lockEpochs` weekly epochs (max 26 ≈ 6 months),
-///         are transferable on the registry NFT, and unlock to principal-only withdraws.
-///         Harvested gauge yield stays in this contract.
+///         {PositionRegistry} (ownership / amount / unlock live only there). This contract
+///         holds Id20, tracks aggregate `totalPrincipal` for yield separation, and pays out
+///         principal on unlock. Harvested gauge yield stays here.
 /// @dev Deploy via {RewardsFactory} as an EIP-1167 clone. `initialize` activates on the Id20 gauge.
-contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
+contract Rewards is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     /// @notice Weekly epoch length — matches Id20Gauge / PositionRegistry.
@@ -41,11 +40,8 @@ contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
     /// @notice Epochs each new deposit stays locked (`unlockEpoch = currentEpoch + lockEpochs`).
     uint64 public lockEpochs;
 
-    /// @notice Aggregate sponsor principal still owed (excludes harvested yield).
+    /// @notice Aggregate principal owed across this system's registry positions (for yield math).
     uint256 public totalPrincipal;
-
-    /// @notice Sum of this system's position principal per owner (moves on registry transfer).
-    mapping(address owner => uint256 principal) public principalOf;
 
     /// @notice True after successful `initialize` (also true on the implementation).
     bool public initialized;
@@ -54,7 +50,6 @@ contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
     error ZeroAmount();
     error AlreadyInitialized();
     error NotClone();
-    error NotRegistry(address caller);
     error InvalidLockEpochs(uint256 lockEpochs, uint256 maxLockEpochs);
     error GaugeMismatch(address expectedId20, address gaugeId20);
     error WrongSystem(address expected, address actual);
@@ -140,7 +135,6 @@ contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
         uint256 unlockEpoch = currentEpoch() + lockEpochs;
         tokenId = registry.mint(sponsor, _toUint128(amount), uint64(unlockEpoch));
 
-        principalOf[sponsor] += amount;
         totalPrincipal += amount;
 
         emit Deposited(sponsor, tokenId, amount, unlockEpoch);
@@ -165,7 +159,6 @@ contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
         uint128 remaining = registry.reduceAmount(tokenId, _toUint128(amount));
 
         unchecked {
-            principalOf[sponsor] -= amount;
             totalPrincipal -= amount;
         }
 
@@ -175,15 +168,6 @@ contract Rewards is IRewardsPositionAccounting, ReentrancyGuard {
         if (balance < totalPrincipal) revert Insolvency(balance, totalPrincipal);
 
         emit Withdrawn(sponsor, tokenId, amount, remaining);
-    }
-
-    /// @inheritdoc IRewardsPositionAccounting
-    function onPositionTransfer(address from, address to, uint256 amount) external override {
-        if (msg.sender != address(registry)) revert NotRegistry(msg.sender);
-        unchecked {
-            principalOf[from] -= amount;
-            principalOf[to] += amount;
-        }
     }
 
     /// @notice Harvest upstream rewards into the gauge (best-effort), then claim this clone's accrual.
