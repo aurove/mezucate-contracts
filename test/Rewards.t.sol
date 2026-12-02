@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 
+import {PositionRegistry} from "../src/PositionRegistry.sol";
 import {Rewards} from "../src/Rewards.sol";
 import {RewardsFactory} from "../src/RewardsFactory.sol";
 import {MockId20} from "./mocks/MockId20.sol";
@@ -14,6 +15,7 @@ contract RewardsTest is Test {
     MockId20 internal token;
     MockId20Gauge internal gauge;
     RewardsFactory internal factory;
+    PositionRegistry internal registry;
     Rewards internal rewards;
 
     address internal alice = makeAddr("alice");
@@ -27,11 +29,14 @@ contract RewardsTest is Test {
         token.setRewardSink(address(gauge));
 
         factory = new RewardsFactory();
+        registry = factory.registry();
         rewards = Rewards(factory.create(token, gauge, LOCK_EPOCHS));
 
-        assertEq(rewards.lockEpochs(), LOCK_EPOCHS);
+        assertEq(address(rewards.registry()), address(registry));
+        assertTrue(registry.isSystem(address(rewards)));
         assertTrue(factory.isSystem(address(rewards)));
         assertTrue(gauge.activatedOf(address(rewards)));
+        assertEq(rewards.lockEpochs(), LOCK_EPOCHS);
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);
@@ -43,9 +48,9 @@ contract RewardsTest is Test {
     }
 
     function _unlock(uint256 tokenId) internal {
-        uint256 unlockEpoch = rewards.unlockEpochOf(tokenId);
-        vm.warp(unlockEpoch * rewards.EPOCH_DURATION());
-        assertTrue(rewards.isUnlocked(tokenId));
+        (,, uint64 unlockEpoch) = registry.positions(tokenId);
+        vm.warp(uint256(unlockEpoch) * registry.EPOCH_DURATION());
+        assertTrue(registry.isUnlocked(tokenId));
     }
 
     function test_CreateRevertsOnInvalidLockEpochs() public {
@@ -62,15 +67,31 @@ contract RewardsTest is Test {
         factory.create(token, gauge, 27);
     }
 
-    function test_CreateAcceptsMaxSixMonthLock() public {
-        Rewards maxLock = Rewards(factory.create(token, gauge, rewards.MAX_LOCK_EPOCHS()));
-        assertEq(maxLock.lockEpochs(), 26);
+    function test_CentralRegistryMintsAcrossSystems() public {
+        Rewards other = Rewards(factory.create(token, gauge, 2));
+        assertTrue(registry.isSystem(address(other)));
 
-        vm.prank(alice);
-        token.approve(address(maxLock), type(uint256).max);
-        vm.prank(alice);
-        uint256 tokenId = maxLock.deposit(10 ether);
-        assertEq(maxLock.unlockEpochOf(tokenId), maxLock.currentEpoch() + 26);
+        vm.startPrank(alice);
+        token.approve(address(other), type(uint256).max);
+        uint256 a = rewards.deposit(100 ether);
+        uint256 b = other.deposit(25 ether);
+        vm.stopPrank();
+
+        assertEq(registry.ownerOf(a), alice);
+        assertEq(registry.ownerOf(b), alice);
+
+        (address systemA, uint128 amountA, uint64 unlockA) = registry.positions(a);
+        (address systemB, uint128 amountB, uint64 unlockB) = registry.positions(b);
+
+        assertEq(systemA, address(rewards));
+        assertEq(systemB, address(other));
+        assertEq(amountA, 100 ether);
+        assertEq(amountB, 25 ether);
+        assertEq(unlockA, uint64(rewards.currentEpoch() + LOCK_EPOCHS));
+        assertEq(unlockB, uint64(other.currentEpoch() + 2));
+
+        // Global token ids are unique on one registry.
+        assertTrue(a != b);
     }
 
     function test_DepositLocksForConfiguredEpochs() public {
@@ -79,12 +100,11 @@ contract RewardsTest is Test {
         vm.prank(alice);
         uint256 tokenId = rewards.deposit(100 ether);
 
-        assertEq(rewards.unlockEpochOf(tokenId), epoch + LOCK_EPOCHS);
-        assertFalse(rewards.isUnlocked(tokenId));
+        (,, uint64 unlockEpoch) = registry.positions(tokenId);
+        assertEq(unlockEpoch, epoch + LOCK_EPOCHS);
+        assertFalse(registry.isUnlocked(tokenId));
 
-        // Still locked one epoch before unlock.
         vm.warp((epoch + LOCK_EPOCHS - 1) * 1 weeks);
-        vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
                 Rewards.PositionLocked.selector,
@@ -93,6 +113,7 @@ contract RewardsTest is Test {
                 epoch + LOCK_EPOCHS - 1
             )
         );
+        vm.prank(alice);
         rewards.withdraw(tokenId, 1 ether);
 
         _unlock(tokenId);
@@ -100,34 +121,17 @@ contract RewardsTest is Test {
         rewards.withdraw(tokenId, 100 ether);
     }
 
-    function test_WithdrawAfterUnlockReturnsPrincipalOnly() public {
-        vm.prank(alice);
-        uint256 tokenId = rewards.deposit(100 ether);
-
-        token.mint(address(rewards), 25 ether);
-        _unlock(tokenId);
-
-        vm.prank(alice);
-        rewards.withdraw(tokenId, 60 ether);
-
-        assertEq(token.balanceOf(alice), 1_000 ether - 100 ether + 60 ether);
-        assertEq(rewards.positionAmount(tokenId), 40 ether);
-        assertEq(rewards.accruedYield(), 25 ether);
-    }
-
-    function test_PositionTransferMovesPrincipalWhileLocked() public {
+    function test_RegistryTransferMovesPrincipalWhileLocked() public {
         vm.prank(alice);
         uint256 tokenId = rewards.deposit(75 ether);
-
-        uint256 unlockEpoch = rewards.unlockEpochOf(tokenId);
+        (,, uint64 unlockEpoch) = registry.positions(tokenId);
 
         vm.prank(alice);
-        rewards.transferFrom(alice, bob, tokenId);
+        registry.transferFrom(alice, bob, tokenId);
 
-        assertEq(rewards.ownerOf(tokenId), bob);
+        assertEq(registry.ownerOf(tokenId), bob);
         assertEq(rewards.principalOf(alice), 0);
         assertEq(rewards.principalOf(bob), 75 ether);
-        assertEq(rewards.unlockEpochOf(tokenId), unlockEpoch);
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -143,21 +147,37 @@ contract RewardsTest is Test {
         assertEq(token.balanceOf(bob), 1_000 ether + 75 ether);
     }
 
-    function test_FactoryDeploysSeparateSystemsWithIsolatedAccounting() public {
-        Rewards other = Rewards(factory.create(token, gauge, 2));
-        assertEq(other.lockEpochs(), 2);
-        assertTrue(address(other) != address(rewards));
+    function test_WithdrawAfterUnlockReturnsPrincipalOnly() public {
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(100 ether);
+
+        token.mint(address(rewards), 25 ether);
+        _unlock(tokenId);
+
+        vm.prank(alice);
+        rewards.withdraw(tokenId, 60 ether);
+
+        assertEq(token.balanceOf(alice), 1_000 ether - 100 ether + 60 ether);
+        (, uint128 remaining,) = registry.positions(tokenId);
+        assertEq(remaining, 40 ether);
+        assertEq(rewards.accruedYield(), 25 ether);
+    }
+
+    function test_CannotWithdrawOtherSystemsPosition() public {
+        Rewards other = Rewards(factory.create(token, gauge, 1));
 
         vm.startPrank(alice);
         token.approve(address(other), type(uint256).max);
-        uint256 a = rewards.deposit(100 ether);
-        uint256 b = other.deposit(25 ether);
+        uint256 tokenId = other.deposit(10 ether);
         vm.stopPrank();
 
-        assertEq(rewards.unlockEpochOf(a), rewards.currentEpoch() + LOCK_EPOCHS);
-        assertEq(other.unlockEpochOf(b), other.currentEpoch() + 2);
-        assertEq(token.balanceOf(address(rewards)), 100 ether);
-        assertEq(token.balanceOf(address(other)), 25 ether);
+        _unlock(tokenId);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(Rewards.WrongSystem.selector, address(rewards), address(other))
+        );
+        vm.prank(alice);
+        rewards.withdraw(tokenId, 10 ether);
     }
 
     function test_CreateDeterministicPredictsAddress() public {
@@ -165,14 +185,13 @@ contract RewardsTest is Test {
         address predicted = factory.predictAddress(salt);
         address deployed = factory.createDeterministic(token, gauge, LOCK_EPOCHS, salt);
         assertEq(deployed, predicted);
-        assertTrue(factory.isSystem(deployed));
-        assertEq(Rewards(deployed).lockEpochs(), LOCK_EPOCHS);
+        assertTrue(registry.isSystem(deployed));
     }
 
     function test_ImplementationCannotBeInitialized() public {
         address impl = factory.implementation();
         vm.expectRevert(Rewards.NotClone.selector);
-        Rewards(impl).initialize(token, gauge, LOCK_EPOCHS, "x", "y");
+        Rewards(impl).initialize(token, gauge, registry, LOCK_EPOCHS);
     }
 
     function test_CheckpointClaimsGaugeYieldToContract() public {

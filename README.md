@@ -2,34 +2,28 @@
 
 Foundry workspace for **Mezucate** smart contracts.
 
-## Rewards systems
+## Architecture
 
-`RewardsFactory` deploys **EIP-1167 clones** of `Rewards`. Each clone is a separate sponsor system:
+```
+RewardsFactory
+├── PositionRegistry (central ERC721 `mPOS`)  ← all positions live here
+└── Rewards clones (per Id20 + lockEpochs)    ← hold Id20 / yield accounting
+```
 
-- Own address and storage
-- One Id20 + matching Id20 gauge
-- **`lockEpochs` set at initialize** — each deposit locks for that many weekly epochs (`1 … 26`, max ≈ 6 months)
-- `deposit` mints a transferable position NFT with `unlockEpoch = currentEpoch + lockEpochs`
-- After unlock, `withdraw(tokenId, amount)` returns principal only; `checkpoint` harvests gauge yield that stays in that clone
+- **`PositionRegistry`**: single NFT registry for every sponsor position across all systems
+- **`Rewards`**: EIP-1167 clone per sponsor system; deposits mint on the registry; withdraw burns/reduces there
+- **`lockEpochs`**: set at system create, `1…26` weekly epochs (max ≈ 6 months)
+- Positions are transferable on the registry; lock and system binding travel with the NFT
+- Gauge yield harvested via `checkpoint` stays in the Rewards clone
 
 ```bash
 ID20=0x… ID20_GAUGE=0x… LOCK_EPOCHS=4 \
   forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
 
-cast send $FACTORY "create(address,address,uint256)" $ID20 $GAUGE 4
-```
-
-```bash
-forge build
-forge test
-forge fmt
+forge build && forge test
 ```
 
 ## Tooling
 
-- solc `0.8.28`, EVM `cancun`
-- optimizer on, `runs = 200`, `via_ir = true`
-- `forge-std` `v1.16.1`
-- OpenZeppelin Contracts `v5.4.0`
-
-Parent project: [`aurove/mezucate`](https://github.com/aurove/mezucate).
+- solc `0.8.28`, EVM `cancun`, optimizer `200`, `via_ir`
+- forge-std `v1.16.1`, OpenZeppelin `v5.4.0`

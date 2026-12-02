@@ -5,13 +5,16 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
+import {PositionRegistry} from "./PositionRegistry.sol";
 import {Rewards} from "./Rewards.sol";
 
 /// @title RewardsFactory
-/// @notice Deploys gas-efficient EIP-1167 clones of {Rewards}. Each clone is a separate
-///         sponsor system with its own address, lock length, transferable positions, and accounting.
+/// @notice Deploys EIP-1167 Rewards clones and registers each on the shared {PositionRegistry}.
 contract RewardsFactory {
     using Clones for address;
+
+    /// @notice Central ERC721 registry for all sponsor positions.
+    PositionRegistry public immutable registry;
 
     /// @notice Logic contract cloned for every new sponsor system.
     address public immutable implementation;
@@ -20,7 +23,7 @@ contract RewardsFactory {
     mapping(address id20 => address[] systems) private _systemsById20;
 
     /// @notice True if `account` is a Rewards clone created by this factory.
-    mapping(address account => bool isSystem) public isSystem;
+    mapping(address account => bool) public isSystem;
 
     error ZeroAddress();
 
@@ -34,6 +37,7 @@ contract RewardsFactory {
     );
 
     constructor() {
+        registry = new PositionRegistry(address(this));
         implementation = address(new Rewards());
     }
 
@@ -81,7 +85,8 @@ contract RewardsFactory {
             revert ZeroAddress();
         }
 
-        Rewards(rewards).initialize(id20_, gauge_, lockEpochs_, "Mezucate Rewards", "mRWD");
+        Rewards(rewards).initialize(id20_, gauge_, registry, lockEpochs_);
+        registry.registerSystem(rewards);
 
         isSystem[rewards] = true;
         _systemsById20[address(id20_)].push(rewards);

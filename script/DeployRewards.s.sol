@@ -7,7 +7,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
 import {RewardsFactory} from "../src/RewardsFactory.sol";
 
-/// @notice Deploy {RewardsFactory}, or create a sponsor system if ID20/ID20_GAUGE are set.
+/// @notice Deploy {RewardsFactory} (+ its central {PositionRegistry}), optionally create a system.
 /// @dev Env:
 ///      - Optional ID20, ID20_GAUGE, LOCK_EPOCHS (default 1) → also calls `create`
 ///      - Optional SALT (bytes32 hex) → `createDeterministic` instead of `create`
