@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Test} from "forge-std/Test.sol";
 
+import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
 import {PositionRegistry} from "../src/PositionRegistry.sol";
 import {Rewards} from "../src/Rewards.sol";
 import {RewardsFactory} from "../src/RewardsFactory.sol";
@@ -531,5 +534,406 @@ contract RewardsTest is Test {
         );
         vm.prank(alice);
         rewards.vote(tokenId, ballot, weights);
+    }
+
+    function test_FactoryIndexesSystemsAndRejectsZeroAddresses() public {
+        assertEq(factory.systemsCount(address(token)), 1);
+        assertEq(factory.systemAt(address(token), 0), address(rewards));
+
+        Rewards second = Rewards(factory.create(token, gauge, LOCK_EPOCHS, MAX_RECIPIENTS));
+        assertEq(factory.systemsCount(address(token)), 2);
+        assertEq(factory.systemAt(address(token), 1), address(second));
+
+        vm.expectRevert(RewardsFactory.ZeroAddress.selector);
+        factory.create(IERC20(address(0)), gauge, LOCK_EPOCHS, MAX_RECIPIENTS);
+
+        vm.expectRevert(RewardsFactory.ZeroAddress.selector);
+        factory.create(token, IId20Gauge(address(0)), LOCK_EPOCHS, MAX_RECIPIENTS);
+    }
+
+    function test_CloneInitializeRejectsZeroAddressesGaugeMismatchAndReinit() public {
+        address clone = Clones.clone(factory.implementation());
+
+        vm.expectRevert(Rewards.ZeroAddress.selector);
+        Rewards(clone).initialize(
+            IERC20(address(0)), gauge, registry, LOCK_EPOCHS, MAX_RECIPIENTS
+        );
+
+        vm.expectRevert(Rewards.ZeroAddress.selector);
+        Rewards(clone).initialize(
+            token, IId20Gauge(address(0)), registry, LOCK_EPOCHS, MAX_RECIPIENTS
+        );
+
+        vm.expectRevert(Rewards.ZeroAddress.selector);
+        Rewards(clone).initialize(
+            token, gauge, PositionRegistry(address(0)), LOCK_EPOCHS, MAX_RECIPIENTS
+        );
+
+        MockId20 otherToken = new MockId20();
+        MockId20Gauge mismatched = new MockId20Gauge(otherToken);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Rewards.GaugeMismatch.selector, address(token), address(otherToken)
+            )
+        );
+        Rewards(clone).initialize(token, mismatched, registry, LOCK_EPOCHS, MAX_RECIPIENTS);
+
+        // Valid initialize, then re-init must fail.
+        Rewards(clone).initialize(token, gauge, registry, LOCK_EPOCHS, MAX_RECIPIENTS);
+        vm.expectRevert(Rewards.AlreadyInitialized.selector);
+        Rewards(clone).initialize(token, gauge, registry, LOCK_EPOCHS, MAX_RECIPIENTS);
+
+        vm.expectRevert(Rewards.AlreadyInitialized.selector);
+        rewards.initialize(token, gauge, registry, LOCK_EPOCHS, MAX_RECIPIENTS);
+    }
+
+    function test_DepositAndWithdrawRejectZeroAndNonOwner() public {
+        vm.expectRevert(Rewards.ZeroAmount.selector);
+        vm.prank(alice);
+        rewards.deposit(0);
+
+        assertEq(rewards.accruedYield(), 0);
+        assertEq(rewards.unallocatedYield(), 0);
+
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(50 ether);
+        assertEq(rewards.accruedYield(), 0);
+        _unlock(tokenId);
+
+        vm.expectRevert(Rewards.ZeroAmount.selector);
+        vm.prank(alice);
+        rewards.withdraw(tokenId, 0);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(Rewards.NotPositionOwner.selector, bob, tokenId)
+        );
+        vm.prank(bob);
+        rewards.withdraw(tokenId, 1 ether);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Rewards.InsufficientPrincipal.selector, tokenId, 50 ether, 51 ether
+            )
+        );
+        vm.prank(alice);
+        rewards.withdraw(tokenId, 51 ether);
+    }
+
+    function test_DepositRevertsOnUint128Overflow() public {
+        uint256 tooLarge = uint256(type(uint128).max) + 1;
+        token.mint(alice, tooLarge);
+
+        vm.expectRevert(bytes("amount overflow"));
+        vm.prank(alice);
+        rewards.deposit(tooLarge);
+    }
+
+    function test_WithdrawRevertsOnInsolvency() public {
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(100 ether);
+        _unlock(tokenId);
+
+        // Drain vault balance below outstanding principal so the post-transfer check fails.
+        deal(address(token), address(rewards), 40 ether);
+
+        vm.expectRevert(abi.encodeWithSelector(Rewards.Insolvency.selector, 39 ether, 99 ether));
+        vm.prank(alice);
+        rewards.withdraw(tokenId, 1 ether);
+    }
+
+    function test_ClaimGaugeRewardsRevertsWhenEmpty() public {
+        vm.expectRevert(Rewards.NoGaugeRewards.selector);
+        rewards.claimGaugeRewards();
+    }
+
+    function test_VoteRejectsEmptyBallotMismatchedWeightsZeroWeightAndNonOwner() public {
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(100 ether);
+
+        address[] memory empty = new address[](0);
+        uint256[] memory emptyWeights = new uint256[](0);
+        vm.expectRevert(abi.encodeWithSelector(Rewards.InvalidBallot.selector, 0, MAX_RECIPIENTS));
+        vm.prank(alice);
+        rewards.vote(tokenId, empty, emptyWeights);
+
+        address[] memory two = new address[](2);
+        two[0] = schoolA;
+        two[1] = schoolB;
+        uint256[] memory oneWeight = new uint256[](1);
+        oneWeight[0] = 100 ether;
+        vm.expectRevert(abi.encodeWithSelector(Rewards.InvalidBallot.selector, 2, MAX_RECIPIENTS));
+        vm.prank(alice);
+        rewards.vote(tokenId, two, oneWeight);
+
+        address[] memory ballot = new address[](1);
+        ballot[0] = schoolA;
+        uint256[] memory zeroWeight = new uint256[](1);
+        zeroWeight[0] = 0;
+        vm.expectRevert(Rewards.ZeroAmount.selector);
+        vm.prank(alice);
+        rewards.vote(tokenId, ballot, zeroWeight);
+
+        uint256[] memory full = new uint256[](1);
+        full[0] = 100 ether;
+        vm.expectRevert(
+            abi.encodeWithSelector(Rewards.NotPositionOwner.selector, bob, tokenId)
+        );
+        vm.prank(bob);
+        rewards.vote(tokenId, ballot, full);
+    }
+
+    function test_VoteRejectsOtherSystemsPosition() public {
+        Rewards other = Rewards(factory.create(token, gauge, LOCK_EPOCHS, MAX_RECIPIENTS));
+        vm.startPrank(alice);
+        token.approve(address(other), type(uint256).max);
+        uint256 tokenId = other.deposit(10 ether);
+        vm.stopPrank();
+
+        address[] memory ballot = new address[](1);
+        ballot[0] = schoolA;
+        uint256[] memory weights = new uint256[](1);
+        weights[0] = 10 ether;
+
+        vm.expectRevert(
+            abi.encodeWithSelector(Rewards.WrongSystem.selector, address(rewards), address(other))
+        );
+        vm.prank(alice);
+        rewards.vote(tokenId, ballot, weights);
+    }
+
+    function test_EpochCandidateViewsAndEligibilityWhenNoVotes() public {
+        uint256 epoch = rewards.currentEpoch();
+        assertEq(rewards.epochCandidateCount(epoch), 0);
+        assertEq(rewards.eligibilityThreshold(epoch), 0);
+        assertFalse(rewards.isEligible(epoch, schoolA));
+        assertEq(rewards.claimable(epoch, schoolA), 0);
+
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(100 ether);
+
+        address[] memory ballot = new address[](2);
+        ballot[0] = schoolA;
+        ballot[1] = schoolB;
+        uint256[] memory weights = new uint256[](2);
+        weights[0] = 70 ether;
+        weights[1] = 30 ether;
+        vm.prank(alice);
+        rewards.vote(tokenId, ballot, weights);
+
+        assertEq(rewards.epochCandidateCount(epoch), 2);
+        assertEq(rewards.epochCandidateAt(epoch, 0), schoolA);
+        assertEq(rewards.epochCandidateAt(epoch, 1), schoolB);
+
+        // Second ballot that reuses schoolA must not grow the candidate list.
+        vm.prank(bob);
+        uint256 bobId = rewards.deposit(10 ether);
+        address[] memory bobBallot = new address[](1);
+        bobBallot[0] = schoolA;
+        uint256[] memory bobWeights = new uint256[](1);
+        bobWeights[0] = 10 ether;
+        vm.prank(bob);
+        rewards.vote(bobId, bobBallot, bobWeights);
+        assertEq(rewards.epochCandidateCount(epoch), 2);
+        assertEq(rewards.votesFor(epoch, schoolA), 80 ether);
+    }
+
+    function test_ClaimRejectsZeroRecipientEmptyPotAndDustRelease() public {
+        // Three equal 1-wei votes → all eligible under maxRecipients=3. Pot 100 wei leaves dust.
+        vm.prank(alice);
+        uint256 aliceId = rewards.deposit(1);
+        vm.prank(bob);
+        uint256 bobId = rewards.deposit(1);
+        address charlie = makeAddr("charlie");
+        token.mint(charlie, 1);
+        vm.startPrank(charlie);
+        token.approve(address(rewards), type(uint256).max);
+        uint256 charlieId = rewards.deposit(1);
+        vm.stopPrank();
+
+        address[] memory aBallot = new address[](1);
+        aBallot[0] = schoolA;
+        uint256[] memory one = new uint256[](1);
+        one[0] = 1;
+
+        address[] memory bBallot = new address[](1);
+        bBallot[0] = schoolB;
+        address[] memory cBallot = new address[](1);
+        cBallot[0] = schoolC;
+
+        uint256 epoch = rewards.currentEpoch();
+        vm.prank(alice);
+        rewards.vote(aliceId, aBallot, one);
+        vm.prank(bob);
+        rewards.vote(bobId, bBallot, one);
+        vm.prank(charlie);
+        rewards.vote(charlieId, cBallot, one);
+
+        vm.warp((epoch + 1) * 1 weeks);
+
+        vm.expectRevert(Rewards.ZeroAddress.selector);
+        rewards.claim(epoch, address(0));
+
+        // Votes exist but no yield was locked → NothingToClaim.
+        vm.expectRevert(abi.encodeWithSelector(Rewards.NothingToClaim.selector, epoch, schoolA));
+        rewards.claim(epoch, schoolA);
+
+        token.mint(address(rewards), 100);
+        vm.prank(bob);
+        rewards.deposit(1); // checkpoint 100 wei into epoch pot
+
+        assertEq(rewards.epochYield(epoch), 100);
+        assertEq(rewards.claimable(epoch, schoolA), 33);
+
+        rewards.claim(epoch, schoolA);
+        assertEq(token.balanceOf(schoolA), 33);
+        assertEq(rewards.claimable(epoch, schoolA), 0);
+        assertEq(rewards.allocatedYield(), 67);
+
+        rewards.claim(epoch, schoolB);
+        assertEq(token.balanceOf(schoolB), 33);
+        assertEq(rewards.allocatedYield(), 34);
+
+        rewards.claim(epoch, schoolC);
+        assertEq(token.balanceOf(schoolC), 33);
+        // Final claim releases the 1 wei of integer-division dust from allocatedYield.
+        assertEq(rewards.allocatedYield(), 0);
+        assertEq(rewards.accruedYield(), 1);
+    }
+
+    function test_ClaimRevertsWhenProRataShareRoundsToZero() public {
+        Rewards tight = Rewards(factory.create(token, gauge, LOCK_EPOCHS, 2));
+
+        vm.startPrank(alice);
+        token.approve(address(tight), type(uint256).max);
+        uint256 aliceId = tight.deposit(1);
+        vm.stopPrank();
+
+        vm.startPrank(bob);
+        token.approve(address(tight), type(uint256).max);
+        uint256 bobId = tight.deposit(1);
+        vm.stopPrank();
+
+        address[] memory aBallot = new address[](1);
+        aBallot[0] = schoolA;
+        address[] memory bBallot = new address[](1);
+        bBallot[0] = schoolB;
+        uint256[] memory one = new uint256[](1);
+        one[0] = 1;
+
+        uint256 epoch = tight.currentEpoch();
+        vm.prank(alice);
+        tight.vote(aliceId, aBallot, one);
+        vm.prank(bob);
+        tight.vote(bobId, bBallot, one);
+
+        token.mint(address(tight), 1);
+        vm.warp((epoch + 1) * 1 weeks);
+        vm.prank(alice);
+        tight.deposit(1); // checkpoint 1 wei; each share = 1*1/2 = 0
+
+        vm.expectRevert(abi.encodeWithSelector(Rewards.NothingToClaim.selector, epoch, schoolA));
+        tight.claim(epoch, schoolA);
+    }
+
+    function test_TooManyCandidatesReverts() public {
+        Rewards wide = Rewards(factory.create(token, gauge, LOCK_EPOCHS, 64));
+        uint256 epoch = wide.currentEpoch();
+
+        vm.startPrank(alice);
+        token.approve(address(wide), type(uint256).max);
+
+        for (uint256 batch; batch < 4; ++batch) {
+            uint256 tokenId = wide.deposit(64);
+            address[] memory recipients_ = new address[](64);
+            uint256[] memory weights = new uint256[](64);
+            for (uint256 i; i < 64; ++i) {
+                recipients_[i] = address(uint160(10_000 + batch * 64 + i));
+                weights[i] = 1;
+            }
+            wide.vote(tokenId, recipients_, weights);
+        }
+        assertEq(wide.epochCandidateCount(epoch), wide.MAX_EPOCH_CANDIDATES());
+
+        uint256 extraId = wide.deposit(1);
+        address[] memory extra = new address[](1);
+        extra[0] = address(uint160(20_000));
+        uint256[] memory extraWeights = new uint256[](1);
+        extraWeights[0] = 1;
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Rewards.TooManyCandidates.selector, epoch, wide.MAX_EPOCH_CANDIDATES()
+            )
+        );
+        wide.vote(extraId, extra, extraWeights);
+        vm.stopPrank();
+    }
+
+    function test_RegistryAuthAndAmountGuards() public {
+        assertEq(registry.currentEpoch(), rewards.currentEpoch());
+        uint64 unlockEpoch = uint64(registry.currentEpoch() + 1);
+
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlyFactory.selector, address(this)));
+        registry.registerSystem(address(this));
+
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlySystem.selector, address(this)));
+        registry.mint(alice, 1, unlockEpoch);
+
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlySystem.selector, address(this)));
+        registry.reduceAmount(1, 1);
+
+        vm.expectRevert(PositionRegistry.ZeroAddress.selector);
+        vm.prank(address(factory));
+        registry.registerSystem(address(0));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(PositionRegistry.SystemAlreadyRegistered.selector, address(rewards))
+        );
+        vm.prank(address(factory));
+        registry.registerSystem(address(rewards));
+
+        vm.expectRevert(PositionRegistry.ZeroAddress.selector);
+        vm.prank(address(rewards));
+        registry.mint(address(0), 1, unlockEpoch);
+
+        vm.expectRevert(PositionRegistry.ZeroAmount.selector);
+        vm.prank(address(rewards));
+        registry.mint(alice, 0, unlockEpoch);
+
+        vm.prank(alice);
+        uint256 tokenId = rewards.deposit(10 ether);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(PositionRegistry.InsufficientAmount.selector, tokenId, 10 ether, 0)
+        );
+        vm.prank(address(rewards));
+        registry.reduceAmount(tokenId, 0);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                PositionRegistry.InsufficientAmount.selector, tokenId, 10 ether, 11 ether
+            )
+        );
+        vm.prank(address(rewards));
+        registry.reduceAmount(tokenId, 11 ether);
+
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.InvalidTokenId.selector, 999));
+        vm.prank(address(rewards));
+        registry.reduceAmount(999, 1);
+
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.InvalidTokenId.selector, 999));
+        registry.positions(999);
+
+        Rewards other = Rewards(factory.create(token, gauge, LOCK_EPOCHS, MAX_RECIPIENTS));
+        vm.startPrank(alice);
+        token.approve(address(other), type(uint256).max);
+        uint256 otherId = other.deposit(5 ether);
+        vm.stopPrank();
+
+        vm.expectRevert(
+            abi.encodeWithSelector(PositionRegistry.WrongSystem.selector, address(other), address(rewards))
+        );
+        vm.prank(address(rewards));
+        registry.reduceAmount(otherId, 1 ether);
     }
 }
