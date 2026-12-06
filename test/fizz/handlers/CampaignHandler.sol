@@ -380,6 +380,10 @@ abstract contract CampaignHandler is Properties {
 
         recipient = toActor(recipient);
         uint256 ayBefore = campaign.allocatedYield();
+        uint256 epoch = campaign.currentEpoch();
+        // Prior unclaimed share in this epoch (claim pays priorShare + this allocation).
+        uint256 priorShare = campaign.shareOf(epoch, recipient);
+
         address[] memory recipients_ = new address[](1);
         recipients_[0] = recipient;
         uint256[] memory amounts = new uint256[](1);
@@ -388,10 +392,9 @@ abstract contract CampaignHandler is Properties {
         vm.prank(creator);
         campaign.allocateRewards(recipients_, amounts);
         ghosts.totalAllocated += availableBefore;
-        knownEpochs.add(campaign.currentEpoch());
+        knownEpochs.add(epoch);
         allocatedTo[recipient] += availableBefore;
 
-        uint256 epoch = campaign.currentEpoch();
         uint256[] memory epochs = new uint256[](1);
         epochs[0] = epoch;
 
@@ -407,8 +410,8 @@ abstract contract CampaignHandler is Properties {
             }
         }
 
-        property_allocateClaimFullRoundTrip(availableBefore, paidSum, ayBefore);
-        property_allocateClaimRestoresAllocatedState(ayBefore);
+        property_allocateClaimFullRoundTrip(availableBefore, paidSum, ayBefore, priorShare);
+        property_allocateClaimRestoresAllocatedState(ayBefore, availableBefore, paidSum);
         property_harvestSandwichCannotStealPrincipal();
     }
 }

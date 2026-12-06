@@ -625,14 +625,21 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         }
     }
 
-    /// @notice SP-05: allocate(available) then all recipients claim: paidSum == available; AY restored
+    /// @notice SP-05: allocate(available) then claim pays priorShare+available; AY drops by paidSum
+    /// @dev Claim settles the recipient's entire current-epoch share, which may already include
+    ///      unclaimed credit from earlier allocates in the same epoch.
     function property_allocateClaimFullRoundTrip(
         uint256 availableBefore,
         uint256 paidSum,
-        uint256 ayBefore
+        uint256 ayBefore,
+        uint256 priorShare
     ) internal {
-        eq(paidSum, availableBefore, "SP-05: paidSum != available");
-        eq(campaign.allocatedYield(), ayBefore, "SP-05: allocatedYield not restored");
+        eq(paidSum, priorShare + availableBefore, "SP-05: paidSum != priorShare + available");
+        eq(
+            campaign.allocatedYield(),
+            ayBefore + availableBefore - paidSum,
+            "SP-05: allocatedYield mismatch after allocate->claim"
+        );
     }
 
     /// @notice SP-06: Principal deposit->withdraw with surplus present must not skim yield
@@ -945,9 +952,17 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         t(!_tokenExists(tokenId), "SP-28: NFT not burned after full withdraw");
     }
 
-    /// @notice SP-29: Closed allocate->claim restores AY for that share
-    function property_allocateClaimRestoresAllocatedState(uint256 ayBefore) internal {
-        eq(campaign.allocatedYield(), ayBefore, "SP-29: AY not restored after allocate->claim");
+    /// @notice SP-29: After allocate(available) then claim of recipient epoch share, AY accounting holds
+    function property_allocateClaimRestoresAllocatedState(
+        uint256 ayBefore,
+        uint256 availableBefore,
+        uint256 paidSum
+    ) internal {
+        eq(
+            campaign.allocatedYield(),
+            ayBefore + availableBefore - paidSum,
+            "SP-29: AY mismatch after allocate->claim"
+        );
     }
 
     /// @notice SP-30: When TP==0, deposit(amount>0) succeeds with amountOf==amount

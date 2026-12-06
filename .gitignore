@@ -24,3 +24,6 @@ fizz_data/corpus_medusa/
 fizz_data/crytic-export/
 fizz_data/logs_medusa/
 fizz_data/slither_results.json
+
+fizz_data/corpus_echidna/
+crytic-export/

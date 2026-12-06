@@ -13,6 +13,7 @@ format: "text"
 # Hide solc stderr output and additional information during the testing.
 quiet: false
 stopOnFail: false
-disableSlither: false
+# Echidna 2.2.5 ignores disableSlither; run with FOUNDRY_PROFILE=fuzz
+# (and optionally PATH stub for slither) — see fizz_data/logs_medusa/prod-findings/SUMMARY.md
 
 # https://secure-contracts.com/program-analysis/echidna/configuration.html
