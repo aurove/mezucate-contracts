@@ -17,3 +17,10 @@ broadcast/
 # Coverage
 lcov.info
 coverage/
+slither_results.json
+
+# Fizz runtime (regenerable)
+fizz_data/corpus_medusa/
+fizz_data/crytic-export/
+fizz_data/logs_medusa/
+fizz_data/slither_results.json

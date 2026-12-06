@@ -1,0 +1,155 @@
+[
+  {
+    "name": "Campaign",
+    "sourcePath": "src/Campaign.sol",
+    "artifactPath": "out/Campaign.sol/Campaign.json",
+    "constructor": {
+      "inputs": [],
+      "stateMutability": "nonpayable"
+    },
+    "functions": [
+      {
+        "name": "deposit",
+        "inputs": [
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "primary"
+      },
+      {
+        "name": "withdraw",
+        "inputs": [
+          {
+            "name": "tokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "primary"
+      },
+      {
+        "name": "claimGaugeRewards",
+        "inputs": [],
+        "stateMutability": "nonpayable",
+        "tier": "primary"
+      },
+      {
+        "name": "allocateRewards",
+        "inputs": [
+          {
+            "name": "recipients_",
+            "type": "array",
+            "internalType": "address[]"
+          },
+          {
+            "name": "amounts",
+            "type": "array",
+            "internalType": "uint256[]"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "primary"
+      },
+      {
+        "name": "claim",
+        "inputs": [
+          {
+            "name": "epochs",
+            "type": "array",
+            "internalType": "uint256[]"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "primary"
+      }
+    ],
+    "hasReceive": false,
+    "hasFallback": false
+  },
+  {
+    "name": "CampaignFactory",
+    "sourcePath": "src/CampaignFactory.sol",
+    "artifactPath": "out/CampaignFactory.sol/CampaignFactory.json",
+    "constructor": {
+      "inputs": [],
+      "stateMutability": "nonpayable"
+    },
+    "functions": [
+      {
+        "name": "create",
+        "inputs": [
+          {
+            "name": "id20_",
+            "type": "contract",
+            "internalType": "IERC20"
+          },
+          {
+            "name": "gauge_",
+            "type": "contract",
+            "internalType": "IId20Gauge"
+          },
+          {
+            "name": "maxRecipients_",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "secondary"
+      }
+    ],
+    "hasReceive": false,
+    "hasFallback": false
+  },
+  {
+    "name": "PositionRegistry",
+    "sourcePath": "src/PositionRegistry.sol",
+    "artifactPath": "out/PositionRegistry.sol/PositionRegistry.json",
+    "constructor": {
+      "inputs": [
+        {
+          "name": "factory_",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    "functions": [
+      {
+        "name": "transferFrom",
+        "inputs": [
+          {
+            "name": "from",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "to",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "tokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "tier": "secondary"
+      }
+    ],
+    "hasReceive": false,
+    "hasFallback": false
+  }
+]

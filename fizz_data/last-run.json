@@ -1,0 +1,878 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-06T12:00:55.035Z",
+  "projectRoot": ".",
+  "suiteDir": "test/fizz",
+  "metaDir": "fizz_data",
+  "contracts": [
+    {
+      "name": "Campaign",
+      "sourcePath": "src/Campaign.sol",
+      "sourceHash": "sha256:c1b1b3bc0ea909e2fcf0460cffd4b6a93f2c4e987223af776b50de25e1267b11",
+      "constructor": {
+        "inputs": [],
+        "stateMutability": "nonpayable"
+      },
+      "functions": [
+        {
+          "name": "allocateRewards",
+          "inputs": [
+            {
+              "name": "recipients_",
+              "type": "array",
+              "internalType": "address[]"
+            },
+            {
+              "name": "amounts",
+              "type": "array",
+              "internalType": "uint256[]"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "allocateRewards(address[],uint256[])"
+        },
+        {
+          "name": "claim",
+          "inputs": [
+            {
+              "name": "epochs",
+              "type": "array",
+              "internalType": "uint256[]"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "claim(uint256[])"
+        },
+        {
+          "name": "claimGaugeRewards",
+          "inputs": [],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "claimGaugeRewards()"
+        },
+        {
+          "name": "deposit",
+          "inputs": [
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "deposit(uint256)"
+        },
+        {
+          "name": "initialize",
+          "inputs": [
+            {
+              "name": "id20_",
+              "type": "contract",
+              "internalType": "IERC20"
+            },
+            {
+              "name": "gauge_",
+              "type": "contract",
+              "internalType": "IId20Gauge"
+            },
+            {
+              "name": "maxRecipients_",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "creator_",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "registry_",
+              "type": "contract",
+              "internalType": "IPositionRegistry"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "initialize(IERC20,IId20Gauge,uint256,address,IPositionRegistry)"
+        },
+        {
+          "name": "withdraw",
+          "inputs": [
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "withdraw(uint256,uint256)"
+        }
+      ]
+    },
+    {
+      "name": "CampaignFactory",
+      "sourcePath": "src/CampaignFactory.sol",
+      "sourceHash": "sha256:0635c9bc75d8f6849d753686210cb504fc7a1bbda44579d0b4287a04b576cfa0",
+      "constructor": {
+        "inputs": [],
+        "stateMutability": "nonpayable"
+      },
+      "functions": [
+        {
+          "name": "create",
+          "inputs": [
+            {
+              "name": "id20_",
+              "type": "contract",
+              "internalType": "IERC20"
+            },
+            {
+              "name": "gauge_",
+              "type": "contract",
+              "internalType": "IId20Gauge"
+            },
+            {
+              "name": "maxRecipients_",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "secondary",
+          "signature": "create(IERC20,IId20Gauge,uint256)"
+        },
+        {
+          "name": "createDeterministic",
+          "inputs": [
+            {
+              "name": "id20_",
+              "type": "contract",
+              "internalType": "IERC20"
+            },
+            {
+              "name": "gauge_",
+              "type": "contract",
+              "internalType": "IId20Gauge"
+            },
+            {
+              "name": "maxRecipients_",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32",
+              "internalType": "bytes32"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "createDeterministic(IERC20,IId20Gauge,uint256,bytes32)"
+        }
+      ]
+    },
+    {
+      "name": "PositionRegistry",
+      "sourcePath": "src/PositionRegistry.sol",
+      "sourceHash": "sha256:008b9a1e95d33fa35ee6e75d1e59b0b226bf94e750fc4b1df72959468df995aa",
+      "constructor": {
+        "inputs": [
+          {
+            "name": "factory_",
+            "type": "address",
+            "internalType": "address"
+          }
+        ],
+        "stateMutability": "nonpayable"
+      },
+      "functions": [
+        {
+          "name": "approve",
+          "inputs": [
+            {
+              "name": "to",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "approve(address,uint256)"
+        },
+        {
+          "name": "mint",
+          "inputs": [
+            {
+              "name": "to",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "mint(address,uint256)"
+        },
+        {
+          "name": "reduceAmount",
+          "inputs": [
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "reduceAmount(uint256,uint256)"
+        },
+        {
+          "name": "registerCampaign",
+          "inputs": [
+            {
+              "name": "campaign",
+              "type": "address",
+              "internalType": "address"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "registerCampaign(address)"
+        },
+        {
+          "name": "safeTransferFrom",
+          "inputs": [
+            {
+              "name": "from",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "to",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "safeTransferFrom(address,address,uint256)"
+        },
+        {
+          "name": "safeTransferFrom",
+          "inputs": [
+            {
+              "name": "from",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "to",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "data",
+              "type": "bytes",
+              "internalType": "bytes"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "safeTransferFrom(address,address,uint256,bytes)"
+        },
+        {
+          "name": "setApprovalForAll",
+          "inputs": [
+            {
+              "name": "operator",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "approved",
+              "type": "bool",
+              "internalType": "bool"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "primary",
+          "signature": "setApprovalForAll(address,bool)"
+        },
+        {
+          "name": "transferFrom",
+          "inputs": [
+            {
+              "name": "from",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "to",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "stateMutability": "nonpayable",
+          "tier": "secondary",
+          "signature": "transferFrom(address,address,uint256)"
+        }
+      ]
+    }
+  ],
+  "handlers": {
+    "CampaignFactoryHandler.sol": "sha256:58039164bfc1d5323526ebb9651a5f4bc916d9e8749b75aa058e3aeb2e2c978d",
+    "CampaignHandler.sol": "sha256:507767f6a375daf44f18de247779f4e05b78baf30abfc2268d5bbf42429c844c",
+    "Handlers.sol": "sha256:500c7dfe4b2f49b73286cc013ba7c738e43cff005e21d6ac47ccbed76d6db6fb",
+    "PositionRegistryHandler.sol": "sha256:8e1e09906f90986640df8b1cba90dcbffb6301c387597bbc87ab0cf2fdbf3d7d"
+  },
+  "properties": [
+    {
+      "id": "GL-01",
+      "checkbox": "x",
+      "functionName": "property_solvencyFloor",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-02",
+      "checkbox": "x",
+      "functionName": "property_totalPrincipalEqualsSumAmountOf",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-03",
+      "checkbox": "x",
+      "functionName": "property_allocatedYieldEqualsSumShareOf",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-04",
+      "checkbox": "x",
+      "functionName": "property_balancePartition",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-05",
+      "checkbox": "x",
+      "functionName": "property_accruedYieldIdentity",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-06",
+      "checkbox": "x",
+      "functionName": "property_totalPrincipalGhostFlow",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-07",
+      "checkbox": "x",
+      "functionName": "property_surplusGhostFlow",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-08",
+      "checkbox": "x",
+      "functionName": "property_allocatedYieldGhostFlow",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-09",
+      "checkbox": "x",
+      "functionName": "property_balanceGhostCustody",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-10",
+      "checkbox": "x",
+      "functionName": "property_yieldSurplusDecomposition",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-11",
+      "checkbox": "x",
+      "functionName": "property_claimCannotEatPrincipal",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-12",
+      "checkbox": "x",
+      "functionName": "property_id20Wired",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-13",
+      "checkbox": "x",
+      "functionName": "property_gaugeMatchesId20",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-14",
+      "checkbox": "x",
+      "functionName": "property_nextIdMonotonic",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-15",
+      "checkbox": "x",
+      "functionName": "property_initializedSticky",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-16",
+      "checkbox": "x",
+      "functionName": "property_registryIsCampaignSticky",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-17",
+      "checkbox": "x",
+      "functionName": "property_factoryIsCampaignSticky",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-18",
+      "checkbox": "x",
+      "functionName": "property_campaignsCountMonotonic",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-19",
+      "checkbox": "x",
+      "functionName": "property_amountOfNeverIncreases",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-20",
+      "checkbox": "x",
+      "functionName": "property_positionExistsIffPositivePrincipal",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-21",
+      "checkbox": "x",
+      "functionName": "property_factoryRegistryCampaignSync",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-22",
+      "checkbox": "x",
+      "functionName": "property_vaultOfIsRegisteredCampaign",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-23",
+      "checkbox": "x",
+      "functionName": "property_maxRecipientsBound",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-24",
+      "checkbox": "x",
+      "functionName": "property_wiringLatchesImmutable",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-25",
+      "checkbox": "x",
+      "functionName": "property_nextIdEqualsOnePlusMinted",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-26",
+      "checkbox": "x",
+      "functionName": "property_onlyCreatorAllocates",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-27",
+      "checkbox": "x",
+      "functionName": "property_onlyOwnerWithdraws",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-28",
+      "checkbox": "x",
+      "functionName": "property_crossCampaignWithdrawBlocked",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-29",
+      "checkbox": "x",
+      "functionName": "property_registryOnlyCampaign",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-30",
+      "checkbox": "x",
+      "functionName": "property_onlyFactoryRegisters",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-31",
+      "checkbox": "x",
+      "functionName": "property_noReinitialize",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-32",
+      "checkbox": "x",
+      "functionName": "property_unallocatedDoesNotBlockWithdraw",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-33",
+      "checkbox": "x",
+      "functionName": "property_sponsorFullWithdrawLiveness",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-34",
+      "checkbox": "x",
+      "functionName": "property_claimLiveness",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-35",
+      "checkbox": "x",
+      "functionName": "property_claimGaugeRewardsLiveness",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-36",
+      "checkbox": "x",
+      "functionName": "property_allocateLiveness",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-37",
+      "checkbox": "x",
+      "functionName": "property_noFreeProfit",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-38",
+      "checkbox": "x",
+      "functionName": "property_zeroAndDustSafety",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-39",
+      "checkbox": "x",
+      "functionName": "property_creatorGriefCannotBrickPrincipal",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-40",
+      "checkbox": "x",
+      "functionName": "property_flashNoExtraValue",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-41",
+      "checkbox": "x",
+      "functionName": "property_ghostsMonotonic",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-42",
+      "checkbox": "x",
+      "functionName": "property_allocatedZeroImpliesNoTrackedShares",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-43",
+      "checkbox": "x",
+      "functionName": "property_withdrawHasNoLock",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "GL-44",
+      "checkbox": "x",
+      "functionName": "property_depositIsOneToOne_noShareInflation",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-01",
+      "checkbox": "x",
+      "functionName": "property_depositWithdrawRoundTrip",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-02",
+      "checkbox": "x",
+      "functionName": "property_depositWithdrawRoundTripN",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-03",
+      "checkbox": "x",
+      "functionName": "property_withdrawRedepositRoundTrip",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-04",
+      "checkbox": "x",
+      "functionName": "property_partialDepositWithdraw",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-05",
+      "checkbox": "x",
+      "functionName": "property_allocateClaimFullRoundTrip",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-06",
+      "checkbox": "x",
+      "functionName": "property_roundTripNoProfitWithYieldPresent",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-07",
+      "checkbox": "x",
+      "functionName": "property_claimIdempotent",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-08",
+      "checkbox": "x",
+      "functionName": "property_allocateConsumesAllUnallocated",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-09",
+      "checkbox": "x",
+      "functionName": "property_allocateLeavesCustodyUnchanged",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-10",
+      "checkbox": "x",
+      "functionName": "property_allocateOnlyCurrentEpochAccumulates",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-11",
+      "checkbox": "x",
+      "functionName": "property_allocateIndex0Remainder",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-12",
+      "checkbox": "x",
+      "functionName": "property_allocateCannotAmplify",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-13",
+      "checkbox": "x",
+      "functionName": "property_claimConservation",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-14",
+      "checkbox": "x",
+      "functionName": "property_cannotClaimOthersShares",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-15",
+      "checkbox": "x",
+      "functionName": "property_depositConservation",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-16",
+      "checkbox": "x",
+      "functionName": "property_depositLeavesAllocatedUnchanged",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-17",
+      "checkbox": "x",
+      "functionName": "property_depositCreditsCaller",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-18",
+      "checkbox": "x",
+      "functionName": "property_withdrawConservation",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-19",
+      "checkbox": "x",
+      "functionName": "property_withdrawLeavesAllocatedUnchanged",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-20",
+      "checkbox": "x",
+      "functionName": "property_claimGaugeRewardsOnlyBoostsSurplus",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-21",
+      "checkbox": "x",
+      "functionName": "property_claimGaugeUnallocatedWeaklyIncreases",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-22",
+      "checkbox": "x",
+      "functionName": "property_claimGaugeLeavesShareOfUnchanged",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-23",
+      "checkbox": "x",
+      "functionName": "property_harvestDoesNotPayCaller",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-24",
+      "checkbox": "x",
+      "functionName": "property_gaugeClaimCreditsMatchBalance",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-25",
+      "checkbox": "x",
+      "functionName": "property_nftTransferPreservesPrincipal",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-26",
+      "checkbox": "x",
+      "functionName": "property_nftTransferMovesWithdrawRights",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-27",
+      "checkbox": "x",
+      "functionName": "property_factoryCreateIndexing",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-28",
+      "checkbox": "x",
+      "functionName": "property_depositWithdrawRestoresPrincipalState",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-29",
+      "checkbox": "x",
+      "functionName": "property_allocateClaimRestoresAllocatedState",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-30",
+      "checkbox": "x",
+      "functionName": "property_firstDepositOnEmptyVault",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-31",
+      "checkbox": "x",
+      "functionName": "property_depositZeroReverts",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-32",
+      "checkbox": "x",
+      "functionName": "property_withdrawZeroReverts",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-33",
+      "checkbox": "x",
+      "functionName": "property_withdrawOverPrincipalReverts",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-34",
+      "checkbox": "x",
+      "functionName": "property_donationDoesNotBreakSolvency",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-35",
+      "checkbox": "x",
+      "functionName": "property_depositCreditsMatchReceived",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-36",
+      "checkbox": "x",
+      "functionName": "property_claimCannotUnderflowFloor",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-37",
+      "checkbox": "x",
+      "functionName": "property_allocatedYieldDirection",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-38",
+      "checkbox": "-",
+      "functionName": null,
+      "file": null
+    },
+    {
+      "id": "SP-39",
+      "checkbox": "-",
+      "functionName": null,
+      "file": null
+    },
+    {
+      "id": "SP-40",
+      "checkbox": "x",
+      "functionName": "property_create2CreatorIntegrity",
+      "file": "test/fizz/Properties.sol"
+    },
+    {
+      "id": "SP-41",
+      "checkbox": "x",
+      "functionName": "property_harvestSandwichCannotStealPrincipal",
+      "file": "test/fizz/Properties.sol"
+    }
+  ]
+}
