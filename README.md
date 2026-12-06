@@ -41,6 +41,16 @@ ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
 
 Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `PositionRegistry`, `DeployCampaign`).
 
+### Mainnet fork E2E (Earn → Id20 → Campaign)
+
+Opt-in Mezo mainnet fork suite under [`test/fork/`](./test/fork/): Aurove Ledger `depositErc20` (managed Earn tranche) → wrap to live avBTCm / avMEZOm → exercise a fresh mezucate `CampaignFactory` against live Id20 gauges.
+
+```bash
+FORK_TESTS=1 forge test --match-path 'test/fork/*' -vvv
+```
+
+See [`test/fork/README.md`](./test/fork/README.md) for RPC / block overrides.
+
 ## Audit & security readiness
 
 Pre-audit and fuzzing artifacts for this package:
