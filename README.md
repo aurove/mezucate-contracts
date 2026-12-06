@@ -7,12 +7,13 @@ Foundry workspace for **Mezucate** smart contracts.
 ```
 CampaignFactory
 └── Campaign clones (per Id20 + maxRecipients; creator = factory caller)
-    └── Vault (abstract principal accounting)
-        ← deposit / withdraw / principalOf / totalPrincipal
+    ├── Vault (abstract principal accounting)
+    └── Id20Interactions (abstract gauge read/write)
 ```
 
 - **`Vault`**: abstract principal ledger — `deposit` / `withdraw`, `principalOf`, `totalPrincipal`, `accruedYield`
-- **`Campaign`**: EIP-1167 clone extending Vault; creator yield allocation + multi-epoch claim
+- **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim
+- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + multi-epoch claim
 - **`maxRecipients`**: set at system create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
 - Sponsors deposit and withdraw anytime (no NFT positions, no lock epochs); withdrawals keep `allocatedYield` reserved

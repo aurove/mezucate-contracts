@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Test} from "forge-std/Test.sol";
 
 import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
+import {Id20Interactions} from "../src/interfaces/Id20Interactions.sol";
 import {Campaign} from "../src/Campaign.sol";
 import {CampaignFactory} from "../src/CampaignFactory.sol";
 import {Vault} from "../src/interfaces/Vault.sol";
@@ -361,7 +362,7 @@ contract CampaignTest is Test {
         vm.expectRevert(Vault.ZeroAddress.selector);
         Campaign(clone).initialize(IERC20(address(0)), gauge, MAX_RECIPIENTS, address(this));
 
-        vm.expectRevert(Vault.ZeroAddress.selector);
+        vm.expectRevert(Id20Interactions.InvalidGauge.selector);
         Campaign(clone).initialize(token, IId20Gauge(address(0)), MAX_RECIPIENTS, address(this));
 
         vm.expectRevert(Vault.ZeroAddress.selector);
@@ -371,7 +372,7 @@ contract CampaignTest is Test {
         MockId20Gauge mismatched = new MockId20Gauge(otherToken);
         vm.expectRevert(
             abi.encodeWithSelector(
-                Campaign.GaugeMismatch.selector, address(token), address(otherToken)
+                Id20Interactions.GaugeMismatch.selector, address(token), address(otherToken)
             )
         );
         Campaign(clone).initialize(token, mismatched, MAX_RECIPIENTS, address(this));
@@ -444,7 +445,7 @@ contract CampaignTest is Test {
     }
 
     function test_ClaimGaugeRewardsRevertsWhenEmpty() public {
-        vm.expectRevert(Campaign.NoGaugeRewards.selector);
+        vm.expectRevert(Id20Interactions.NoGaugeRewards.selector);
         campaign.claimGaugeRewards();
     }
 

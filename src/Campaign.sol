@@ -4,14 +4,15 @@ pragma solidity ^0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
+import {Id20Interactions} from "./interfaces/Id20Interactions.sol";
 import {Vault} from "./interfaces/Vault.sol";
 
 /// @title Campaign
-/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw via {Vault}; the
-///         system `creator` allocates accrued yield by bps into the current epoch
-///         for later claim.
+/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
+///         gauge I/O goes through {Id20Interactions}; the system `creator` allocates
+///         accrued yield by bps into the current epoch for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
-contract Campaign is Vault {
+contract Campaign is Vault, Id20Interactions {
     /// @notice Weekly epoch length — matches Id20Gauge.
     uint256 public constant EPOCH_DURATION = 1 weeks;
 
@@ -23,9 +24,6 @@ contract Campaign is Vault {
 
     /// @dev Address of the logic contract; clones differ and may call `initialize`.
     address private immutable _IMPLEMENTATION;
-
-    /// @notice Id20 gauge that indexes rewards for this holder (set once in `initialize`).
-    IId20Gauge public gauge;
 
     /// @notice Address allowed to call `allocateRewards` (factory create caller).
     address public creator;
@@ -48,8 +46,6 @@ contract Campaign is Vault {
     error AlreadyInitialized();
     error NotClone();
     error InvalidMaxRecipients(uint256 maxRecipients, uint256 cap);
-    error GaugeMismatch(address expectedId20, address gaugeId20);
-    error NoGaugeRewards();
     error OnlyCreator(address caller);
     error InvalidBallot(uint256 length, uint256 maxRecipients);
     error NothingToClaim();
@@ -83,25 +79,21 @@ contract Campaign is Vault {
     ) external {
         if (address(this) == _IMPLEMENTATION) revert NotClone();
         if (initialized) revert AlreadyInitialized();
-        if (
-            address(id20_) == address(0) || address(gauge_) == address(0) || creator_ == address(0)
-        ) {
+        if (address(id20_) == address(0) || creator_ == address(0)) {
             revert ZeroAddress();
         }
         if (maxRecipients_ == 0 || maxRecipients_ > MAX_RECIPIENTS_CAP) {
             revert InvalidMaxRecipients(maxRecipients_, MAX_RECIPIENTS_CAP);
         }
 
-        address gaugeToken = gauge_.id20();
-        if (gaugeToken != address(id20_)) revert GaugeMismatch(address(id20_), gaugeToken);
-
         initialized = true;
         _setId20(id20_);
-        gauge = gauge_;
+        _setGauge(gauge_);
+        _requireGaugeId20(address(id20_));
         maxRecipients = maxRecipients_;
         creator = creator_;
 
-        gauge_.activate();
+        _activateGauge();
 
         emit Initialized(address(id20_), address(gauge_), creator_, maxRecipients_);
     }
@@ -123,9 +115,7 @@ contract Campaign is Vault {
 
     /// @notice Permissionless pull of this system's accrued Id20 gauge rewards into the vault.
     function claimGaugeRewards() external nonReentrant returns (uint256 claimed) {
-        IId20Gauge.AccountState memory state = gauge.accountState(address(this));
-        if (state.claimableReward == 0) revert NoGaugeRewards();
-        claimed = gauge.claim(address(this));
+        claimed = _claimGaugeRewards();
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());
     }
 
