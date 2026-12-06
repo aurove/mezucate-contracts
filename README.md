@@ -1,6 +1,6 @@
 # mezucate-contracts
 
-Foundry workspace for **Mezucate** smart contracts.
+Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign clones that custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued Id20Gauge yield to recipients by absolute amounts per weekly epoch.
 
 ## Architecture
 
@@ -28,12 +28,33 @@ CampaignFactory
   - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
   - recipients `claim(epochs[])` to pull their recorded `shareOf` across one or more epochs
 
+## Develop
+
+```bash
+forge build && forge test
+```
+
 ```bash
 ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
   forge script script/DeployCampaign.s.sol --rpc-url $RPC --broadcast
-
-forge build && forge test
 ```
+
+Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `PositionRegistry`, `DeployCampaign`).
+
+## Audit & security readiness
+
+Pre-audit artifacts for this package live under [`x-ray/`](./x-ray/):
+
+| File | Contents |
+|------|----------|
+| [`x-ray/x-ray.md`](./x-ray/x-ray.md) | Protocol overview, threat model, test/git readiness, verdict |
+| [`x-ray/invariants.md`](./x-ray/invariants.md) | Enforced guards and inferred conservation / cross-contract / economic invariants |
+| [`x-ray/entry-points.md`](./x-ray/entry-points.md) | Permissionless, role-gated, and initialization entry-point map |
+| [`x-ray/architecture.svg`](./x-ray/architecture.svg) | Architecture diagram (actors, factory, Campaign, registry, Id20 / gauge) |
+
+Latest x-ray snapshot: branch `main` @ `86b18c6` (2026-12-06). Regenerate after material contract changes so the report stays aligned with source.
+
+These files are readiness / investigation aids. They are not a substitute for a professional security audit.
 
 ## Tooling
 

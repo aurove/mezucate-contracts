@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="906" height="490" viewBox="0 0 362 196" font-family="Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 8 6" refX="8" refY="3"
+      markerWidth="4" markerHeight="3" orient="auto">
+      <path d="M0.5,0.5 L7,3 L0.5,5.5" fill="none" stroke="#94A3B8"
+        stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+    </marker>
+    <filter id="shadow" x="-6%" y="-8%" width="112%" height="128%">
+      <feDropShadow dx="0" dy="0.5" stdDeviation="0.8"
+        flood-color="#000" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="362" height="196" fill="#F8F9FB" rx="3"/>
+  <text x="181" y="11" text-anchor="middle" font-size="6" font-weight="700" fill="#1E293B">Mezucate Architecture</text>
+  <rect x="106" y="16" width="150" height="10" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="111" y="18.5" width="5" height="5" rx="2.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <text x="119" y="22.5" font-size="3.5" fill="#1E293B">Actor</text>
+  <rect x="151" y="18.5" width="5" height="5" rx="1.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="152" y="19.5" width="0.8" height="3" rx="0.4" fill="#3B82F6"/>
+  <text x="159" y="22.5" font-size="3.5" fill="#1E293B">Protocol</text>
+  <rect x="199" y="18.5" width="5" height="5" rx="1.5" fill="#fff" stroke="#E2E5EA" stroke-width="0.4"/>
+  <rect x="200" y="19.5" width="0.8" height="3" rx="0.4" fill="#F59E0B"/>
+  <text x="207" y="22.5" font-size="3.5" fill="#1E293B">External</text>
+  <rect x="20.0" y="84.0" width="240.4" height="40.0" rx="5" fill="#EDEEF2"/>
+  <text x="257.4" y="89.0" text-anchor="end" font-size="3.5" fill="#94A3B8" font-weight="500">Mezucate Core</text>
+  <path d="M100.7,46.0 C100.7,70.0 76.0,70.0 76.0,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M100.7,46.0 C100.7,70.0 197.2,70.0 197.2,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M200.3,46.0 C200.3,70.0 197.2,70.0 197.2,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M289.1,46.0 C289.1,70.0 197.2,70.0 197.2,94.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M122.0,112.0 C128.6,130.0 137.4,130.0 144.0,114.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M76.0,114.0 C76.0,135.0 109.6,135.0 109.6,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M197.2,114.0 C197.2,135.0 109.6,135.0 109.6,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M197.2,114.0 C197.2,135.0 210.0,135.0 210.0,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <path d="M197.2,114.0 C197.2,135.0 297.2,135.0 297.2,156.0" fill="none" stroke="#94A3B8" stroke-width="0.5" marker-end="url(#ah)"/>
+  <g filter="url(#shadow)">
+    <rect x="58.3" y="32.0" width="84.8" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="100.7" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Sponsor</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="165.1" y="32.0" width="70.4" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="200.3" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Creator</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="257.5" y="32.0" width="63.2" height="14" rx="7" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <text x="289.1" y="40.8" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Recipient</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="30.0" y="94.0" width="92.0" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="33.0" y="97.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="76.0" y="103.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">CampaignFactory</text>
+    <text x="76.0" y="108.5" text-anchor="middle" font-size="3.5" fill="#64748B">Clones + registry</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="144.0" y="94.0" width="106.4" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="147.0" y="97.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="197.2" y="103.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Campaign</text>
+    <text x="197.2" y="108.5" text-anchor="middle" font-size="3.5" fill="#64748B">Vault + Id20Interactions</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="61.2" y="156.0" width="96.8" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="64.2" y="159.0" width="1.4" height="14" rx="0.6" fill="#3B82F6"/>
+    <text x="109.6" y="165.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">PositionRegistry</text>
+    <text x="109.6" y="170.5" text-anchor="middle" font-size="3.5" fill="#64748B">mPOS NFTs</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="180.0" y="156.0" width="60.0" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="183.0" y="159.0" width="1.4" height="14" rx="0.6" fill="#F59E0B"/>
+    <text x="210.0" y="165.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Id20</text>
+    <text x="210.0" y="170.5" text-anchor="middle" font-size="3.5" fill="#64748B">ERC20 asset</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="262.0" y="156.0" width="70.4" height="20" rx="3" fill="#fff" stroke="#E2E5EA" stroke-width="0.5"/>
+    <rect x="265.0" y="159.0" width="1.4" height="14" rx="0.6" fill="#F59E0B"/>
+    <text x="297.2" y="165.5" text-anchor="middle" font-size="4.8" font-weight="600" fill="#1E293B">Id20Gauge</text>
+    <text x="297.2" y="170.5" text-anchor="middle" font-size="3.5" fill="#64748B">Reward accrual</text>
+  </g>
+  <rect x="68.3" y="65.0" width="40.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="88.3" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">create campaign</text>
+  <rect x="125.3" y="65.0" width="47.2" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="148.9" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">deposit / withdraw</text>
+  <rect x="178.7" y="65.0" width="40.0" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="198.7" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">allocateRewards</text>
+  <rect x="226.7" y="65.0" width="32.8" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="243.1" y="70.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">claim epochs</text>
+  <rect x="109.4" y="129.0" width="47.2" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="133.0" y="134.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">clone + initialize</text>
+  <rect x="63.6" y="128.0" width="42.4" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="84.8" y="133.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">registerCampaign</text>
+  <rect x="135.8" y="122.0" width="35.2" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="153.4" y="127.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">mint / reduce</text>
+  <rect x="180.0" y="130.0" width="47.2" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="203.6" y="135.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">transfer principal</text>
+  <rect x="234.0" y="128.0" width="42.4" height="6.0" rx="1" fill="#F8F9FB"/>
+  <text x="255.2" y="133.0" font-size="4" fill="#1E293B" font-weight="500" text-anchor="middle">activate / claim</text>
+</svg>
