@@ -8,6 +8,7 @@ import {Test} from "forge-std/Test.sol";
 import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
 import {Campaign} from "../src/Campaign.sol";
 import {CampaignFactory} from "../src/CampaignFactory.sol";
+import {Vault} from "../src/interfaces/Vault.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
 
@@ -223,7 +224,7 @@ contract CampaignTest is Test {
         address[] memory recipients_ = new address[](1);
         recipients_[0] = schoolA;
 
-        vm.expectRevert(Campaign.ZeroAmount.selector);
+        vm.expectRevert(Vault.ZeroAmount.selector);
         campaign.allocateRewards(recipients_, _fullBps());
 
         _fundYield(1 ether);
@@ -248,7 +249,7 @@ contract CampaignTest is Test {
 
         address[] memory zero = new address[](1);
         zero[0] = address(0);
-        vm.expectRevert(Campaign.ZeroAddress.selector);
+        vm.expectRevert(Vault.ZeroAddress.selector);
         campaign.allocateRewards(zero, _fullBps());
     }
 
@@ -357,13 +358,13 @@ contract CampaignTest is Test {
     function test_CloneInitializeRejectsZeroAddressesGaugeMismatchAndReinit() public {
         address clone = Clones.clone(factory.implementation());
 
-        vm.expectRevert(Campaign.ZeroAddress.selector);
+        vm.expectRevert(Vault.ZeroAddress.selector);
         Campaign(clone).initialize(IERC20(address(0)), gauge, MAX_RECIPIENTS, address(this));
 
-        vm.expectRevert(Campaign.ZeroAddress.selector);
+        vm.expectRevert(Vault.ZeroAddress.selector);
         Campaign(clone).initialize(token, IId20Gauge(address(0)), MAX_RECIPIENTS, address(this));
 
-        vm.expectRevert(Campaign.ZeroAddress.selector);
+        vm.expectRevert(Vault.ZeroAddress.selector);
         Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(0));
 
         MockId20 otherToken = new MockId20();
@@ -384,26 +385,26 @@ contract CampaignTest is Test {
     }
 
     function test_DepositAndWithdrawRejectZeroAndOverdraw() public {
-        vm.expectRevert(Campaign.ZeroAmount.selector);
+        vm.expectRevert(Vault.ZeroAmount.selector);
         vm.prank(alice);
         campaign.deposit(0);
 
         vm.prank(alice);
         campaign.deposit(50 ether);
 
-        vm.expectRevert(Campaign.ZeroAmount.selector);
+        vm.expectRevert(Vault.ZeroAmount.selector);
         vm.prank(alice);
         campaign.withdraw(0);
 
         vm.expectRevert(
-            abi.encodeWithSelector(Campaign.InsufficientPrincipal.selector, bob, 0, 1 ether)
+            abi.encodeWithSelector(Vault.InsufficientPrincipal.selector, bob, 0, 1 ether)
         );
         vm.prank(bob);
         campaign.withdraw(1 ether);
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                Campaign.InsufficientPrincipal.selector, alice, 50 ether, 51 ether
+                Vault.InsufficientPrincipal.selector, alice, 50 ether, 51 ether
             )
         );
         vm.prank(alice);
@@ -415,7 +416,7 @@ contract CampaignTest is Test {
         campaign.deposit(100 ether);
         deal(address(token), address(campaign), 40 ether);
 
-        vm.expectRevert(abi.encodeWithSelector(Campaign.Insolvency.selector, 39 ether, 99 ether));
+        vm.expectRevert(abi.encodeWithSelector(Vault.Insolvency.selector, 39 ether, 99 ether));
         vm.prank(alice);
         campaign.withdraw(1 ether);
     }

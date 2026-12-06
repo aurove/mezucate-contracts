@@ -2,18 +2,16 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
+import {Vault} from "./interfaces/Vault.sol";
 
 /// @title Campaign
-/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw anytime; the system
-///         `creator` allocates accrued yield by bps into the current epoch for later claim.
+/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw via {Vault}; the
+///         system `creator` allocates accrued yield by bps into the current epoch
+///         for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
-contract Campaign is ReentrancyGuard {
-    using SafeERC20 for IERC20;
-
+contract Campaign is Vault {
     /// @notice Weekly epoch length — matches Id20Gauge.
     uint256 public constant EPOCH_DURATION = 1 weeks;
 
@@ -26,9 +24,6 @@ contract Campaign is ReentrancyGuard {
     /// @dev Address of the logic contract; clones differ and may call `initialize`.
     address private immutable _IMPLEMENTATION;
 
-    /// @notice Id20 accepted from sponsors (set once in `initialize`).
-    IERC20 public id20;
-
     /// @notice Id20 gauge that indexes rewards for this holder (set once in `initialize`).
     IId20Gauge public gauge;
 
@@ -37,12 +32,6 @@ contract Campaign is ReentrancyGuard {
 
     /// @notice Max recipients per `allocateRewards` call (`1 ≤ length ≤ maxRecipients`).
     uint256 public maxRecipients;
-
-    /// @notice Aggregate principal owed across sponsors (for yield math).
-    uint256 public totalPrincipal;
-
-    /// @notice Principal deposited by each sponsor (withdrawable anytime).
-    mapping(address account => uint256) public principalOf;
 
     /// @notice Yield reserved for recorded epoch shares that has not yet been claimed.
     uint256 public allocatedYield;
@@ -56,14 +45,10 @@ contract Campaign is ReentrancyGuard {
     /// @notice Unclaimed yield share for `recipient` in `epoch`.
     mapping(uint256 epoch => mapping(address recipient => uint256)) public shareOf;
 
-    error ZeroAddress();
-    error ZeroAmount();
     error AlreadyInitialized();
     error NotClone();
     error InvalidMaxRecipients(uint256 maxRecipients, uint256 cap);
     error GaugeMismatch(address expectedId20, address gaugeId20);
-    error InsufficientPrincipal(address account, uint256 amount, uint256 requested);
-    error Insolvency(uint256 balance, uint256 totalPrincipal_);
     error NoGaugeRewards();
     error OnlyCreator(address caller);
     error InvalidBallot(uint256 length, uint256 maxRecipients);
@@ -72,8 +57,6 @@ contract Campaign is ReentrancyGuard {
     event Initialized(
         address indexed id20, address indexed gauge, address indexed creator, uint256 maxRecipients
     );
-    event Deposited(address indexed sponsor, uint256 amount, uint256 principal);
-    event Withdrawn(address indexed sponsor, uint256 amount, uint256 principalRemaining);
     event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 unallocatedYield);
     event RewardsAllocated(
         uint256 indexed epoch,
@@ -113,7 +96,7 @@ contract Campaign is ReentrancyGuard {
         if (gaugeToken != address(id20_)) revert GaugeMismatch(address(id20_), gaugeToken);
 
         initialized = true;
-        id20 = id20_;
+        _setId20(id20_);
         gauge = gauge_;
         maxRecipients = maxRecipients_;
         creator = creator_;
@@ -128,16 +111,6 @@ contract Campaign is ReentrancyGuard {
         return block.timestamp / EPOCH_DURATION;
     }
 
-    /// @notice Id20 held above outstanding sponsor principal (includes unclaimed shares).
-    function accruedYield() public view returns (uint256) {
-        uint256 balance = id20.balanceOf(address(this));
-        uint256 principal = totalPrincipal;
-        if (balance <= principal) return 0;
-        unchecked {
-            return balance - principal;
-        }
-    }
-
     /// @notice Surplus not yet assigned to epoch shares.
     function unallocatedYield() public view returns (uint256) {
         uint256 surplus = accruedYield();
@@ -146,42 +119,6 @@ contract Campaign is ReentrancyGuard {
         unchecked {
             return surplus - allocated;
         }
-    }
-
-    /// @notice Deposit Id20; credits `principalOf[msg.sender]` (withdrawable anytime).
-    function deposit(uint256 amount) external nonReentrant {
-        if (amount == 0) revert ZeroAmount();
-
-        address sponsor = msg.sender;
-        id20.safeTransferFrom(sponsor, address(this), amount);
-
-        principalOf[sponsor] += amount;
-        totalPrincipal += amount;
-
-        emit Deposited(sponsor, amount, principalOf[sponsor]);
-    }
-
-    /// @notice Withdraw principal owed to the caller (no lock).
-    function withdraw(uint256 amount) external nonReentrant {
-        if (amount == 0) revert ZeroAmount();
-
-        address sponsor = msg.sender;
-        uint256 principal = principalOf[sponsor];
-        if (amount > principal) revert InsufficientPrincipal(sponsor, principal, amount);
-
-        unchecked {
-            principalOf[sponsor] = principal - amount;
-            totalPrincipal -= amount;
-        }
-
-        id20.safeTransfer(sponsor, amount);
-
-        uint256 balance = id20.balanceOf(address(this));
-        if (balance < totalPrincipal + allocatedYield) {
-            revert Insolvency(balance, totalPrincipal);
-        }
-
-        emit Withdrawn(sponsor, amount, principalOf[sponsor]);
     }
 
     /// @notice Permissionless pull of this system's accrued Id20 gauge rewards into the vault.
@@ -273,7 +210,12 @@ contract Campaign is ReentrancyGuard {
             allocatedYield -= total;
         }
 
-        id20.safeTransfer(recipient, total);
+        _transferAsset(recipient, total);
         emit YieldClaimed(recipient, total, epochs);
+    }
+
+    /// @dev Keep allocated (unclaimed) yield reserved against principal withdrawals.
+    function _solvencyFloor() internal view override returns (uint256) {
+        return totalPrincipal + allocatedYield;
     }
 }
