@@ -43,7 +43,9 @@ Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `Positio
 
 ## Audit & security readiness
 
-Pre-audit artifacts for this package live under [`x-ray/`](./x-ray/):
+Pre-audit and fuzzing artifacts for this package:
+
+### x-ray (static readiness)
 
 | File | Contents |
 |------|----------|
@@ -54,7 +56,42 @@ Pre-audit artifacts for this package live under [`x-ray/`](./x-ray/):
 
 Latest x-ray snapshot: branch `main` @ `86b18c6` (2026-12-06). Regenerate after material contract changes so the report stays aligned with source.
 
-These files are readiness / investigation aids. They are not a substitute for a professional security audit.
+### fizz (stateful invariant fuzzing)
+
+Medusa / Echidna harness for Campaign vaults, factory, and shared PositionRegistry.
+
+| Path | Contents |
+|------|----------|
+| [`test/fizz/`](./test/fizz/) | Handlers, ghosts/snapshots, `Properties.sol`, `FuzzTester` entry |
+| [`PROPERTIES.md`](./PROPERTIES.md) | English property checklist (global + specific; guarantee tags) |
+| [`fizz_data/report.md`](./fizz_data/report.md) | Suite report (coverage targets, campaign results, skipped paths) |
+| [`fizz_data/property-plan.md`](./fizz_data/property-plan.md) | Implementation plan (ghosts, snapshots, handler wiring) |
+| [`fizz_data/coverage-targets.md`](./fizz_data/coverage-targets.md) | Step-8 line coverage vs targets |
+| [`medusa.json`](./medusa.json) / [`echidna.yaml`](./echidna.yaml) | Fuzzer configs (`FOUNDRY_PROFILE=fuzz`) |
+
+Notable suite commits: `de2b5a7` (initial suite), `b793a80` (allocate→claim SP-05/SP-29 prior-share fix).
+
+**Recorded runs (local; corpora/logs are gitignored):**
+
+| Run | Tool | Budget | Result |
+|-----|------|--------|--------|
+| Initial assertion campaign | Medusa | ~500k calls | 81 passed, 0 failed — see [`fizz_data/report.md`](./fizz_data/report.md) |
+| Production #1 (pre SP-05 fix) | Medusa 5M + Echidna 500k | — | Medusa 79/2 (false-positive SP-05); fixed in `b793a80` |
+| Production #2 (post SP-05 fix) | Medusa 5M + Echidna 500k | — | **Medusa 81/0**; Echidna 1/38 (`campaign_claim_clamped` / SP-13 under Echidna sender model; not reproduced by Medusa) |
+
+Re-run (from this directory; keep `~/.local/bin` on `PATH` for Medusa):
+
+```bash
+FOUNDRY_PROFILE=fuzz forge build
+medusa fuzz
+# Echidna: FOUNDRY_PROFILE=fuzz required (DeployHelper / dynamic linking).
+# Echidna 2.2.5 ignores disableSlither — stub slither on PATH if analysis hangs on OZ.
+FOUNDRY_PROFILE=fuzz echidna . --contract FuzzTester --config echidna.yaml
+```
+
+After source drift, refresh the harness with `/fizz-sync` (snapshot: `fizz_data/last-run.json`).
+
+These x-ray and fizz artifacts are readiness / investigation aids. They are not a substitute for a professional security audit.
 
 ## Tooling
 

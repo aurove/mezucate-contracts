@@ -25,21 +25,23 @@ Base (is StringUtils, Clamp, Deployer, Math)
 
 ## Related Paths Outside This Directory
 
-- `../../fizz_data/`: extracted ABI inventory, entry-point selection, protocol-understanding notes, corpora, logs, and coverage outputs
-- `../../echidna.yaml`: Echidna config
-- `../../medusa.json`: Medusa config
+- `../../fizz_data/`: property plan, coverage targets, suite report, snapshot (`last-run.json`); corpora/logs are gitignored
+- `../../PROPERTIES.md`: English property checklist
+- `../../echidna.yaml` / `../../medusa.json`: fuzzer configs
+- Package audit index: [`../../README.md` § Audit & security readiness](../../README.md#audit--security-readiness)
 
 ## How To Run
 
-From the project root:
+From the contracts package root (`mezucate/contracts`):
 
 ```bash
-forge build
-forge test --match-contract FoundryTester
-echidna . --contract FuzzTester --config echidna.yaml
-medusa fuzz --config medusa.json
+FOUNDRY_PROFILE=fuzz forge build
+FOUNDRY_PROFILE=fuzz forge test --match-contract FoundryTester
+medusa fuzz
+FOUNDRY_PROFILE=fuzz echidna . --contract FuzzTester --config echidna.yaml
 ```
 
+`FOUNDRY_PROFILE=fuzz` sets `via_ir=false` and `dynamic_test_linking=false` (required for crytic-compile / Medusa / Echidna with this Foundry pin).
 ## How To Read The Suite
 
 Recommended order:
