@@ -5,12 +5,12 @@ Foundry workspace for **Mezucate** smart contracts.
 ## Architecture
 
 ```
-RewardsFactory
-└── Rewards clones (per Id20 + maxRecipients; creator = factory caller)
+CampaignFactory
+└── Campaign clones (per Id20 + maxRecipients; creator = factory caller)
     ← hold Id20 / creator yield allocation + multi-epoch claim
 ```
 
-- **`Rewards`**: EIP-1167 clone per system; holds Id20, tracks `principalOf` / `totalPrincipal` for yield split
+- **`Campaign`**: EIP-1167 clone per system; holds Id20, tracks `principalOf` / `totalPrincipal` for yield split
 - **`maxRecipients`**: set at system create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
 - Sponsors deposit and withdraw anytime (no NFT positions, no lock epochs)
@@ -24,7 +24,7 @@ RewardsFactory
 
 ```bash
 ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
-  forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
+  forge script script/DeployCampaign.s.sol --rpc-url $RPC --broadcast
 
 forge build && forge test
 ```

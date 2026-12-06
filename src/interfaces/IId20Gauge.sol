@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-/// @notice Minimal Id20Gauge surface used by {Rewards}.
+/// @notice Minimal Id20Gauge surface used by {Campaign}.
 interface IId20Gauge {
     struct AccountState {
         bool isActivated;

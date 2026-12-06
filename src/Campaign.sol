@@ -7,11 +7,11 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 
-/// @title Rewards
+/// @title Campaign
 /// @notice Sponsor system for one Id20. Sponsors deposit/withdraw anytime; the system
 ///         `creator` allocates accrued yield by bps into the current epoch for later claim.
-/// @dev Deploy via {RewardsFactory} as an EIP-1167 clone.
-contract Rewards is ReentrancyGuard {
+/// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
+contract Campaign is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     /// @notice Weekly epoch length — matches Id20Gauge.

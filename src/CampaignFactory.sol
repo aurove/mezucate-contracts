@@ -5,11 +5,11 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
-import {Rewards} from "./Rewards.sol";
+import {Campaign} from "./Campaign.sol";
 
-/// @title RewardsFactory
-/// @notice Deploys EIP-1167 Rewards clones for sponsor systems.
-contract RewardsFactory {
+/// @title CampaignFactory
+/// @notice Deploys EIP-1167 Campaign clones for sponsor systems.
+contract CampaignFactory {
     using Clones for address;
 
     /// @notice Logic contract cloned for every new sponsor system.
@@ -18,13 +18,13 @@ contract RewardsFactory {
     /// @dev All systems created for a given Id20 (order of creation).
     mapping(address id20 => address[] systems) private _systemsById20;
 
-    /// @notice True if `account` is a Rewards clone created by this factory.
+    /// @notice True if `account` is a Campaign clone created by this factory.
     mapping(address account => bool) public isSystem;
 
     error ZeroAddress();
 
-    event RewardsCreated(
-        address indexed rewards,
+    event CampaignCreated(
+        address indexed campaign,
         address indexed id20,
         address indexed gauge,
         uint256 maxRecipients,
@@ -33,7 +33,7 @@ contract RewardsFactory {
     );
 
     constructor() {
-        implementation = address(new Rewards());
+        implementation = address(new Campaign());
     }
 
     /// @notice Number of sponsor systems deployed for `id20_`.
@@ -54,10 +54,10 @@ contract RewardsFactory {
     /// @notice Deploy a new sponsor system with `maxRecipients_`; caller becomes `creator`.
     function create(IERC20 id20_, IId20Gauge gauge_, uint256 maxRecipients_)
         external
-        returns (address rewards)
+        returns (address campaign)
     {
-        rewards = implementation.clone();
-        _initializeAndIndex(rewards, id20_, gauge_, maxRecipients_, bytes32(0));
+        campaign = implementation.clone();
+        _initializeAndIndex(campaign, id20_, gauge_, maxRecipients_, bytes32(0));
     }
 
     /// @notice Deploy a new sponsor system at a CREATE2 address derived from `salt`.
@@ -66,13 +66,13 @@ contract RewardsFactory {
         IId20Gauge gauge_,
         uint256 maxRecipients_,
         bytes32 salt
-    ) external returns (address rewards) {
-        rewards = implementation.cloneDeterministic(salt);
-        _initializeAndIndex(rewards, id20_, gauge_, maxRecipients_, salt);
+    ) external returns (address campaign) {
+        campaign = implementation.cloneDeterministic(salt);
+        _initializeAndIndex(campaign, id20_, gauge_, maxRecipients_, salt);
     }
 
     function _initializeAndIndex(
-        address rewards,
+        address campaign,
         IERC20 id20_,
         IId20Gauge gauge_,
         uint256 maxRecipients_,
@@ -82,13 +82,13 @@ contract RewardsFactory {
             revert ZeroAddress();
         }
 
-        Rewards(rewards).initialize(id20_, gauge_, maxRecipients_, msg.sender);
+        Campaign(campaign).initialize(id20_, gauge_, maxRecipients_, msg.sender);
 
-        isSystem[rewards] = true;
-        _systemsById20[address(id20_)].push(rewards);
+        isSystem[campaign] = true;
+        _systemsById20[address(id20_)].push(campaign);
 
-        emit RewardsCreated(
-            rewards, address(id20_), address(gauge_), maxRecipients_, msg.sender, salt
+        emit CampaignCreated(
+            campaign, address(id20_), address(gauge_), maxRecipients_, msg.sender, salt
         );
     }
 }

@@ -3,7 +3,7 @@ pragma solidity ^0.8.28;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
-/// @dev Minimal Id20 stand-in for Rewards tests.
+/// @dev Minimal Id20 stand-in for Campaign tests.
 contract MockId20 is ERC20 {
     address public rewardSink;
 
