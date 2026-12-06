@@ -41,7 +41,7 @@ contract CampaignTest is Test {
         factory = new CampaignFactory();
         campaign = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
 
-        assertTrue(factory.isSystem(address(campaign)));
+        assertTrue(factory.isCampaign(address(campaign)));
         assertTrue(gauge.activatedOf(address(campaign)));
         assertEq(campaign.maxRecipients(), MAX_RECIPIENTS);
         assertEq(campaign.creator(), address(this));
@@ -87,11 +87,11 @@ contract CampaignTest is Test {
     }
 
     function test_CreateDeterministicPredictsAddress() public {
-        bytes32 salt = keccak256("mezucate-system-1");
+        bytes32 salt = keccak256("mezucate-campaign-1");
         address predicted = factory.predictAddress(salt);
         address deployed = factory.createDeterministic(token, gauge, MAX_RECIPIENTS, salt);
         assertEq(deployed, predicted);
-        assertTrue(factory.isSystem(deployed));
+        assertTrue(factory.isCampaign(deployed));
         assertEq(Campaign(deployed).creator(), address(this));
     }
 
@@ -102,13 +102,13 @@ contract CampaignTest is Test {
         Campaign(impl).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
     }
 
-    function test_FactoryIndexesSystemsAndRejectsZeroAddresses() public {
-        assertEq(factory.systemsCount(address(token)), 1);
-        assertEq(factory.systemAt(address(token), 0), address(campaign));
+    function test_FactoryIndexesCampaignsAndRejectsZeroAddresses() public {
+        assertEq(factory.campaignsCount(address(token)), 1);
+        assertEq(factory.campaignAt(address(token), 0), address(campaign));
 
         Campaign second = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
-        assertEq(factory.systemsCount(address(token)), 2);
-        assertEq(factory.systemAt(address(token), 1), address(second));
+        assertEq(factory.campaignsCount(address(token)), 2);
+        assertEq(factory.campaignAt(address(token), 1), address(second));
 
         vm.expectRevert(CampaignFactory.ZeroAddress.selector);
         factory.create(IERC20(address(0)), gauge, MAX_RECIPIENTS);
@@ -380,7 +380,7 @@ contract CampaignTest is Test {
         assertEq(campaign.unallocatedYield(), 30 ether);
     }
 
-    function test_SystemsIsolatePrincipalAndYield() public {
+    function test_CampaignsIsolatePrincipalAndYield() public {
         Campaign other = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
 
         vm.startPrank(alice);

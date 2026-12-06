@@ -13,17 +13,17 @@ import {PositionRegistry} from "./PositionRegistry.sol";
 contract CampaignFactory {
     using Clones for address;
 
-    /// @notice Logic contract cloned for every new sponsor system.
+    /// @notice Logic contract cloned for every new campaign.
     address public immutable implementation;
 
     /// @notice Shared position NFT ledger for all campaigns from this factory.
     PositionRegistry public immutable registry;
 
-    /// @dev All systems created for a given Id20 (order of creation).
-    mapping(address id20 => address[] systems) private _systemsById20;
+    /// @dev All campaigns created for a given Id20 (order of creation).
+    mapping(address id20 => address[] campaigns) private _campaignsById20;
 
     /// @notice True if `account` is a Campaign clone created by this factory.
-    mapping(address account => bool) public isSystem;
+    mapping(address account => bool) public isCampaign;
 
     error ZeroAddress();
 
@@ -41,14 +41,14 @@ contract CampaignFactory {
         implementation = address(new Campaign());
     }
 
-    /// @notice Number of sponsor systems deployed for `id20_`.
-    function systemsCount(address id20_) external view returns (uint256) {
-        return _systemsById20[id20_].length;
+    /// @notice Number of campaigns deployed for `id20_`.
+    function campaignsCount(address id20_) external view returns (uint256) {
+        return _campaignsById20[id20_].length;
     }
 
-    /// @notice Sponsor system at index `i` for `id20_` (creation order).
-    function systemAt(address id20_, uint256 i) external view returns (address) {
-        return _systemsById20[id20_][i];
+    /// @notice Campaign at index `i` for `id20_` (creation order).
+    function campaignAt(address id20_, uint256 i) external view returns (address) {
+        return _campaignsById20[id20_][i];
     }
 
     /// @notice Predict the address of a deterministic clone before calling {createDeterministic}.
@@ -56,7 +56,7 @@ contract CampaignFactory {
         return implementation.predictDeterministicAddress(salt, address(this));
     }
 
-    /// @notice Deploy a new sponsor system with `maxRecipients_`; caller becomes `creator`.
+    /// @notice Deploy a new campaign with `maxRecipients_`; caller becomes `creator`.
     function create(IERC20 id20_, IId20Gauge gauge_, uint256 maxRecipients_)
         external
         returns (address campaign)
@@ -65,7 +65,7 @@ contract CampaignFactory {
         _initializeAndIndex(campaign, id20_, gauge_, maxRecipients_, bytes32(0));
     }
 
-    /// @notice Deploy a new sponsor system at a CREATE2 address derived from `salt`.
+    /// @notice Deploy a new campaign at a CREATE2 address derived from `salt`.
     function createDeterministic(
         IERC20 id20_,
         IId20Gauge gauge_,
@@ -88,10 +88,10 @@ contract CampaignFactory {
         }
 
         Campaign(campaign).initialize(id20_, gauge_, maxRecipients_, msg.sender, registry);
-        registry.registerSystem(campaign);
+        registry.registerCampaign(campaign);
 
-        isSystem[campaign] = true;
-        _systemsById20[address(id20_)].push(campaign);
+        isCampaign[campaign] = true;
+        _campaignsById20[address(id20_)].push(campaign);
 
         emit CampaignCreated(
             campaign, address(id20_), address(gauge_), maxRecipients_, msg.sender, salt

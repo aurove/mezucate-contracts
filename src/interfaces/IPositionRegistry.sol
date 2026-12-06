@@ -6,7 +6,7 @@ pragma solidity ^0.8.28;
 interface IPositionRegistry {
     function factory() external view returns (address);
 
-    function isSystem(address account) external view returns (bool);
+    function isCampaign(address account) external view returns (bool);
 
     function nextId() external view returns (uint256);
 
@@ -14,7 +14,7 @@ interface IPositionRegistry {
 
     function vaultOf(uint256 tokenId) external view returns (address);
 
-    function registerSystem(address system) external;
+    function registerCampaign(address campaign) external;
 
     function mint(address to, uint256 amount) external returns (uint256 tokenId);
 

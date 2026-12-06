@@ -9,8 +9,8 @@ import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
 import {Vault} from "./interfaces/Vault.sol";
 
 /// @title Campaign
-/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
-///         gauge I/O goes through {Id20Interactions}; the system `creator` allocates
+/// @notice Campaign for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
+///         gauge I/O goes through {Id20Interactions}; the campaign `creator` allocates
 ///         accrued yield by absolute amounts into the current epoch for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
 contract Campaign is Vault, Id20Interactions {
@@ -111,7 +111,7 @@ contract Campaign is Vault, Id20Interactions {
         }
     }
 
-    /// @notice Permissionless pull of this system's accrued Id20 gauge rewards into the vault.
+    /// @notice Permissionless pull of this campaign's accrued Id20 gauge rewards into the vault.
     function claimGaugeRewards() external nonReentrant returns (uint256 claimed) {
         claimed = _claimGaugeRewards();
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());

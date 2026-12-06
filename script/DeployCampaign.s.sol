@@ -7,7 +7,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
 import {CampaignFactory} from "../src/CampaignFactory.sol";
 
-/// @notice Deploy {CampaignFactory}, optionally create a sponsor system.
+/// @notice Deploy {CampaignFactory}, optionally create a campaign.
 /// @dev Env:
 ///      - Optional ID20, ID20_GAUGE, MAX_RECIPIENTS (default 8, min 1) → `create`
 ///      - Optional SALT (bytes32 hex) → `createDeterministic` instead of `create`

@@ -16,11 +16,11 @@ CampaignFactory
 - **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim
 - **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + multi-epoch claim
-- **`maxRecipients`**: set at system create, `1…64`; max length of an `allocateRewards` recipient list
+- **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
 - Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
-- Permissionless `claimGaugeRewards` pulls this system's gauge accrual into the vault
+- Permissionless `claimGaugeRewards` pulls this campaign's gauge accrual into the vault
 - Yield flow:
   - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** for the current epoch (may repeat as new surplus arrives)
   - `unallocatedYield` excludes `allocatedYield`, so prior `shareOf` is not overwritten

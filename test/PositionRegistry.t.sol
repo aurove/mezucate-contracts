@@ -13,24 +13,24 @@ contract PositionRegistryTest is Test {
 
     function setUp() public {
         registry = new PositionRegistry(address(this));
-        registry.registerSystem(vaultA);
+        registry.registerCampaign(vaultA);
     }
 
-    function test_RegisterSystemOnlyFactoryOnce() public {
+    function test_RegisterCampaignOnlyFactoryOnce() public {
         vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlyFactory.selector, alice));
         vm.prank(alice);
-        registry.registerSystem(vaultB);
+        registry.registerCampaign(vaultB);
 
-        registry.registerSystem(vaultB);
+        registry.registerCampaign(vaultB);
         vm.expectRevert(abi.encodeWithSelector(PositionRegistry.AlreadyRegistered.selector, vaultB));
-        registry.registerSystem(vaultB);
+        registry.registerCampaign(vaultB);
 
         vm.expectRevert(PositionRegistry.ZeroAddress.selector);
-        registry.registerSystem(address(0));
+        registry.registerCampaign(address(0));
     }
 
     function test_MintAndReduceOnlyByOwningVault() public {
-        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlySystem.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlyCampaign.selector, address(this)));
         registry.mint(alice, 1 ether);
 
         vm.prank(vaultA);
@@ -38,7 +38,7 @@ contract PositionRegistryTest is Test {
         assertEq(registry.amountOf(tokenId), 100 ether);
         assertEq(registry.vaultOf(tokenId), vaultA);
 
-        registry.registerSystem(vaultB);
+        registry.registerCampaign(vaultB);
         vm.expectRevert(abi.encodeWithSelector(PositionRegistry.WrongVault.selector, vaultA, vaultB));
         vm.prank(vaultB);
         registry.reduceAmount(tokenId, 1 ether);

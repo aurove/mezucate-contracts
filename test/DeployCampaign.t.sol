@@ -31,8 +31,8 @@ contract DeployCampaignScriptTest is Test {
         vm.setEnv("SALT", vm.toString(bytes32(0)));
 
         (CampaignFactory factoryCreate, address campaignCreate) = script.run();
-        assertTrue(factoryCreate.isSystem(campaignCreate));
-        assertEq(factoryCreate.systemsCount(address(token)), 1);
+        assertTrue(factoryCreate.isCampaign(campaignCreate));
+        assertEq(factoryCreate.campaignsCount(address(token)), 1);
         // Broadcast caller (not the script contract) becomes creator.
         assertEq(Campaign(campaignCreate).creator(), DEFAULT_SENDER);
 
@@ -41,7 +41,7 @@ contract DeployCampaignScriptTest is Test {
         vm.setEnv("SALT", vm.toString(salt));
 
         (CampaignFactory factoryDet, address campaignDet) = script.run();
-        assertTrue(factoryDet.isSystem(campaignDet));
+        assertTrue(factoryDet.isCampaign(campaignDet));
         assertEq(campaignDet, factoryDet.predictAddress(salt));
         assertEq(Campaign(campaignDet).creator(), DEFAULT_SENDER);
     }

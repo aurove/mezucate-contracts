@@ -26,7 +26,7 @@ contract VaultTest is Test {
         vault = new VaultHarness();
         vault.setId20(token);
         vault.setRegistry(registry);
-        registry.registerSystem(address(vault));
+        registry.registerCampaign(address(vault));
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);
