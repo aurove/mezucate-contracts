@@ -20,9 +20,10 @@ CampaignFactory
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this system's gauge accrual into the vault
 - Yield flow:
-  - creator `allocateRewards(recipients, weightsBps)` assigns **all unallocated yield** for the current epoch
-  - indices `n-1..1` get `amount * bps / BPS` (capped by remaining); **index 0 always gets the remainder** — no total-bps sum check
-  - duplicates are allowed (shares accumulate); allocation does not use creator principal
+  - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** for the current epoch (may repeat as new surplus arrives)
+  - `unallocatedYield` excludes `allocatedYield`, so prior `shareOf` is not overwritten
+  - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
+  - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
   - recipients `claim(epochs[])` to pull their recorded `shareOf` across one or more epochs
 
 ```bash

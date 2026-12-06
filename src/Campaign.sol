@@ -10,14 +10,11 @@ import {Vault} from "./interfaces/Vault.sol";
 /// @title Campaign
 /// @notice Sponsor system for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
 ///         gauge I/O goes through {Id20Interactions}; the system `creator` allocates
-///         accrued yield by bps into the current epoch for later claim.
+///         accrued yield by absolute amounts into the current epoch for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
 contract Campaign is Vault, Id20Interactions {
     /// @notice Weekly epoch length — matches Id20Gauge.
     uint256 public constant EPOCH_DURATION = 1 weeks;
-
-    /// @notice Basis-point denominator for `allocateRewards` weights (`10_000` = 100%).
-    uint256 public constant BPS = 10_000;
 
     /// @notice Hard cap on `maxRecipients` (gas bound for allocation loops).
     uint256 public constant MAX_RECIPIENTS_CAP = 64;
@@ -59,7 +56,7 @@ contract Campaign is Vault, Id20Interactions {
         address indexed creator,
         uint256 amount,
         address[] recipients,
-        uint256[] weightsBps
+        uint256[] amounts
     );
     event YieldClaimed(address indexed recipient, uint256 amount, uint256[] epochs);
 
@@ -119,24 +116,26 @@ contract Campaign is Vault, Id20Interactions {
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());
     }
 
-    /// @notice Creator assigns all unallocated yield for the current epoch by bps.
-    /// @dev Walks the recipient list backward from the last entry down to index 1,
-    ///      crediting `amount * bps / BPS` (capped by remaining). Index 0 then receives
-    ///      whatever is left — no total-bps sum check. Duplicate recipients are allowed
+    /// @notice Creator assigns all unallocated yield for the current epoch by amount.
+    /// @dev May be called multiple times per epoch as new surplus arrives;
+    ///      `unallocatedYield` excludes `allocatedYield`, so prior `shareOf` is not
+    ///      overwritten. Walks recipients backward from the last entry down to index 1,
+    ///      crediting `amounts[i]` capped by remaining available yield. Index 0 receives
+    ///      whatever is left (`amounts[0]` is unused). Duplicate recipients are allowed
     ///      (shares accumulate). Does not depend on creator principal.
-    function allocateRewards(address[] calldata recipients_, uint256[] calldata weightsBps)
+    function allocateRewards(address[] calldata recipients_, uint256[] calldata amounts)
         external
         nonReentrant
     {
         if (msg.sender != creator) revert OnlyCreator(msg.sender);
 
         uint256 length = recipients_.length;
-        if (length == 0 || length > maxRecipients || length != weightsBps.length) {
+        if (length == 0 || length > maxRecipients || length != amounts.length) {
             revert InvalidBallot(length, maxRecipients);
         }
 
-        uint256 amount = unallocatedYield();
-        if (amount == 0) revert ZeroAmount();
+        uint256 available = unallocatedYield();
+        if (available == 0) revert ZeroAmount();
 
         uint256 epoch = currentEpoch();
         uint256 distributed;
@@ -148,17 +147,11 @@ contract Campaign is Vault, Id20Interactions {
 
             uint256 remaining;
             unchecked {
-                remaining = amount - distributed;
+                remaining = available - distributed;
             }
-            uint256 bps = weightsBps[i];
-            uint256 share;
-            if (remaining != 0 && bps != 0) {
-                if (bps >= BPS || amount > type(uint256).max / bps) {
-                    share = remaining;
-                } else {
-                    share = (amount * bps) / BPS;
-                    if (share > remaining) share = remaining;
-                }
+            uint256 share = amounts[i];
+            if (share > remaining) share = remaining;
+            if (share != 0) {
                 unchecked {
                     distributed += share;
                     shareOf[epoch][recipient] += share;
@@ -169,14 +162,14 @@ contract Campaign is Vault, Id20Interactions {
         address first = recipients_[0];
         if (first == address(0)) revert ZeroAddress();
         unchecked {
-            uint256 share = amount - distributed;
+            uint256 share = available - distributed;
             if (share != 0) shareOf[epoch][first] += share;
         }
 
-        epochYield[epoch] += amount;
-        allocatedYield += amount;
+        epochYield[epoch] += available;
+        allocatedYield += available;
 
-        emit RewardsAllocated(epoch, msg.sender, amount, recipients_, weightsBps);
+        emit RewardsAllocated(epoch, msg.sender, available, recipients_, amounts);
     }
 
     /// @notice Claim the caller's recorded shares for each listed `epochs` entry.
