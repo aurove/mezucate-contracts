@@ -6,28 +6,24 @@ Foundry workspace for **Mezucate** smart contracts.
 
 ```
 RewardsFactory
-├── PositionRegistry (central ERC721 `mPOS`)  ← all positions live here
-└── Rewards clones (per Id20 + lockEpochs + maxRecipients)
-    ← hold Id20 / weekly yield vote + per-winner claim
+└── Rewards clones (per Id20 + maxRecipients; creator = factory caller)
+    ← hold Id20 / creator yield allocation + multi-epoch claim
 ```
 
-- **`PositionRegistry`**: single NFT registry — ownership, amount, unlock epoch (source of truth)
-- **`Rewards`**: EIP-1167 clone per system; holds Id20, `totalPrincipal` for yield split
-- **`lockEpochs`**: set at system create, `1…26` weekly epochs (max ≈ 6 months)
-- **`maxRecipients`**: set at system create, `1…64`; max ballot size and equal-share eligibility divisor
-- Positions transfer on the registry; no per-owner principal mirror on Rewards
+- **`Rewards`**: EIP-1167 clone per system; holds Id20, tracks `principalOf` / `totalPrincipal` for yield split
+- **`maxRecipients`**: set at system create, `1…64`; max length of an `allocateRewards` recipient list
+- **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
+- Sponsors deposit and withdraw anytime (no NFT positions, no lock epochs)
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this system's gauge accrual into the vault
-- Weekly yield flow:
-  - locked position owners `vote` once per epoch; weight is 1:1 with the tokenId amount (unlocked positions cannot vote)
-  - ballot length ∈ `[1, maxRecipients]`; any non-zero address may be named (vote introduces candidates)
-  - live midpoint `eligibilityThreshold = ceil(totalVotes / maxRecipients)` rises as votes pile up
-  - eligible iff `votesFor * maxRecipients >= totalVotes` (at most `maxRecipients` can clear the bar)
-  - when an epoch ends, unallocated surplus locks into that epoch's pot if it had votes
-  - eligibles claim via permissionless `claim(epoch, recipient)`, pro-rata by eligible weight
+- Yield flow:
+  - creator `allocateRewards(recipients, weightsBps)` assigns **all unallocated yield** for the current epoch
+  - indices `n-1..1` get `amount * bps / BPS` (capped by remaining); **index 0 always gets the remainder** — no total-bps sum check
+  - duplicates are allowed (shares accumulate); allocation does not use creator principal
+  - recipients `claim(epochs[])` to pull their recorded `shareOf` across one or more epochs
 
 ```bash
-ID20=0x… ID20_GAUGE=0x… LOCK_EPOCHS=4 MAX_RECIPIENTS=8 \
+ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
   forge script script/DeployRewards.s.sol --rpc-url $RPC --broadcast
 
 forge build && forge test

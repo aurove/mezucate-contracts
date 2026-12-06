@@ -5,16 +5,12 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
-import {PositionRegistry} from "./PositionRegistry.sol";
 import {Rewards} from "./Rewards.sol";
 
 /// @title RewardsFactory
-/// @notice Deploys EIP-1167 Rewards clones and registers each on the shared {PositionRegistry}.
+/// @notice Deploys EIP-1167 Rewards clones for sponsor systems.
 contract RewardsFactory {
     using Clones for address;
-
-    /// @notice Central ERC721 registry for all sponsor positions.
-    PositionRegistry public immutable registry;
 
     /// @notice Logic contract cloned for every new sponsor system.
     address public immutable implementation;
@@ -31,14 +27,12 @@ contract RewardsFactory {
         address indexed rewards,
         address indexed id20,
         address indexed gauge,
-        uint256 lockEpochs,
         uint256 maxRecipients,
         address creator,
         bytes32 salt
     );
 
     constructor() {
-        registry = new PositionRegistry(address(this));
         implementation = address(new Rewards());
     }
 
@@ -57,32 +51,30 @@ contract RewardsFactory {
         return implementation.predictDeterministicAddress(salt, address(this));
     }
 
-    /// @notice Deploy a new sponsor system with `lockEpochs_` and `maxRecipients_`.
-    function create(IERC20 id20_, IId20Gauge gauge_, uint256 lockEpochs_, uint256 maxRecipients_)
+    /// @notice Deploy a new sponsor system with `maxRecipients_`; caller becomes `creator`.
+    function create(IERC20 id20_, IId20Gauge gauge_, uint256 maxRecipients_)
         external
         returns (address rewards)
     {
         rewards = implementation.clone();
-        _initializeAndIndex(rewards, id20_, gauge_, lockEpochs_, maxRecipients_, bytes32(0));
+        _initializeAndIndex(rewards, id20_, gauge_, maxRecipients_, bytes32(0));
     }
 
     /// @notice Deploy a new sponsor system at a CREATE2 address derived from `salt`.
     function createDeterministic(
         IERC20 id20_,
         IId20Gauge gauge_,
-        uint256 lockEpochs_,
         uint256 maxRecipients_,
         bytes32 salt
     ) external returns (address rewards) {
         rewards = implementation.cloneDeterministic(salt);
-        _initializeAndIndex(rewards, id20_, gauge_, lockEpochs_, maxRecipients_, salt);
+        _initializeAndIndex(rewards, id20_, gauge_, maxRecipients_, salt);
     }
 
     function _initializeAndIndex(
         address rewards,
         IERC20 id20_,
         IId20Gauge gauge_,
-        uint256 lockEpochs_,
         uint256 maxRecipients_,
         bytes32 salt
     ) private {
@@ -90,14 +82,13 @@ contract RewardsFactory {
             revert ZeroAddress();
         }
 
-        Rewards(rewards).initialize(id20_, gauge_, registry, lockEpochs_, maxRecipients_);
-        registry.registerSystem(rewards);
+        Rewards(rewards).initialize(id20_, gauge_, maxRecipients_, msg.sender);
 
         isSystem[rewards] = true;
         _systemsById20[address(id20_)].push(rewards);
 
         emit RewardsCreated(
-            rewards, address(id20_), address(gauge_), lockEpochs_, maxRecipients_, msg.sender, salt
+            rewards, address(id20_), address(gauge_), maxRecipients_, msg.sender, salt
         );
     }
 }

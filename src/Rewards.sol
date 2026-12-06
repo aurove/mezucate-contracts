@@ -2,35 +2,26 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
-import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
 
 /// @title Rewards
-/// @notice Sponsor system for one Id20. Deposits mint positions on the central
-///         {PositionRegistry}. This contract holds Id20, tracks `totalPrincipal`, and
-///         pays gauge yield via a weekly 1:1 vote (weight = position amount).
-/// @dev Eligibility uses a live equal-share midpoint: a recipient is eligible when
-///      `votesFor * maxRecipients >= totalVotes` (i.e. votes ≥ ceil(totalVotes / maxRecipients)).
-///      At most `maxRecipients` addresses can clear that bar. As votes pile up the bar rises.
-///      Deploy via {RewardsFactory} as an EIP-1167 clone.
+/// @notice Sponsor system for one Id20. Sponsors deposit/withdraw anytime; the system
+///         `creator` allocates accrued yield by bps into the current epoch for later claim.
+/// @dev Deploy via {RewardsFactory} as an EIP-1167 clone.
 contract Rewards is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    /// @notice Weekly epoch length — matches Id20Gauge / PositionRegistry.
+    /// @notice Weekly epoch length — matches Id20Gauge.
     uint256 public constant EPOCH_DURATION = 1 weeks;
 
-    /// @notice Maximum lock length in epochs (26 weeks ≈ 6 months).
-    uint256 public constant MAX_LOCK_EPOCHS = 26;
+    /// @notice Basis-point denominator for `allocateRewards` weights (`10_000` = 100%).
+    uint256 public constant BPS = 10_000;
 
-    /// @notice Hard cap on `maxRecipients` (gas bound for ballot loops).
+    /// @notice Hard cap on `maxRecipients` (gas bound for allocation loops).
     uint256 public constant MAX_RECIPIENTS_CAP = 64;
-
-    /// @notice Hard cap on unique vote candidates per epoch (gas bound for eligibility scan).
-    uint256 public constant MAX_EPOCH_CANDIDATES = 256;
 
     /// @dev Address of the logic contract; clones differ and may call `initialize`.
     address private immutable _IMPLEMENTATION;
@@ -41,137 +32,78 @@ contract Rewards is ReentrancyGuard {
     /// @notice Id20 gauge that indexes rewards for this holder (set once in `initialize`).
     IId20Gauge public gauge;
 
-    /// @notice Central position NFT registry (set once in `initialize`).
-    IPositionRegistry public registry;
+    /// @notice Address allowed to call `allocateRewards` (factory create caller).
+    address public creator;
 
-    /// @notice Epochs each new deposit stays locked (`unlockEpoch = currentEpoch + lockEpochs`).
-    uint64 public lockEpochs;
-
-    /// @notice Max ballot size and equal-share divisor for eligibility (`1 ≤ length ≤ maxRecipients`).
+    /// @notice Max recipients per `allocateRewards` call (`1 ≤ length ≤ maxRecipients`).
     uint256 public maxRecipients;
 
-    /// @notice Aggregate principal owed across this system's registry positions (for yield math).
+    /// @notice Aggregate principal owed across sponsors (for yield math).
     uint256 public totalPrincipal;
 
-    /// @notice Yield locked into epoch pots that has not yet been claimed (still held here).
-    uint256 public allocatedYield;
+    /// @notice Principal deposited by each sponsor (withdrawable anytime).
+    mapping(address account => uint256) public principalOf;
 
-    /// @notice Last epoch that finished a yield checkpoint (starts at initialize epoch).
-    uint256 public lastCheckpointEpoch;
+    /// @notice Yield reserved for recorded epoch shares that has not yet been claimed.
+    uint256 public allocatedYield;
 
     /// @notice True after successful `initialize` (also true on the implementation).
     bool public initialized;
 
-    /// @notice Yield reserved for `epoch` after that epoch closes with votes.
+    /// @notice Total yield assigned to `epoch` via `allocateRewards`.
     mapping(uint256 epoch => uint256) public epochYield;
 
-    /// @notice Total vote weight cast in `epoch`.
-    mapping(uint256 epoch => uint256) public totalVotes;
-
-    /// @notice Vote weight for `recipient` in `epoch` (recipients are introduced by `vote`).
-    mapping(uint256 epoch => mapping(address recipient => uint256)) public votesFor;
-
-    /// @notice True if `tokenId` already voted in `epoch`.
-    mapping(uint256 epoch => mapping(uint256 tokenId => bool)) public hasVoted;
-
-    /// @notice True if `recipient` already claimed their share for `epoch`.
-    mapping(uint256 epoch => mapping(address recipient => bool)) public hasClaimed;
-
-    /// @notice True once eligible vote weight for `epoch` has been scanned and cached.
-    mapping(uint256 epoch => bool) public epochEligibilityCached;
-
-    /// @notice Sum of vote weights of recipients that clear the equal-share bar for `epoch`.
-    mapping(uint256 epoch => uint256) public epochEligibleVotes;
-
-    /// @notice Aggregate eligible weight already claimed for `epoch` (for dust release).
-    mapping(uint256 epoch => uint256) public epochClaimedWeight;
-
-    /// @notice Aggregate Id20 already paid out for `epoch`.
-    mapping(uint256 epoch => uint256) public epochPaid;
-
-    /// @dev Unique addresses that received any votes in `epoch` (order of first vote).
-    mapping(uint256 epoch => address[]) private _epochCandidates;
-
-    /// @dev True if `account` was already pushed into `_epochCandidates[epoch]`.
-    mapping(uint256 epoch => mapping(address account => bool)) private _isEpochCandidate;
+    /// @notice Unclaimed yield share for `recipient` in `epoch`.
+    mapping(uint256 epoch => mapping(address recipient => uint256)) public shareOf;
 
     error ZeroAddress();
     error ZeroAmount();
     error AlreadyInitialized();
     error NotClone();
-    error InvalidLockEpochs(uint256 lockEpochs, uint256 maxLockEpochs);
     error InvalidMaxRecipients(uint256 maxRecipients, uint256 cap);
     error GaugeMismatch(address expectedId20, address gaugeId20);
-    error WrongSystem(address expected, address actual);
-    error InsufficientPrincipal(uint256 tokenId, uint256 amount, uint256 requested);
-    error PositionLocked(uint256 tokenId, uint256 unlockEpoch, uint256 currentEpoch);
-    error PositionUnlocked(uint256 tokenId, uint256 unlockEpoch, uint256 currentEpoch);
+    error InsufficientPrincipal(address account, uint256 amount, uint256 requested);
     error Insolvency(uint256 balance, uint256 totalPrincipal_);
-    error NotPositionOwner(address caller, uint256 tokenId);
     error NoGaugeRewards();
-    error AlreadyVoted(uint256 epoch, uint256 tokenId);
+    error OnlyCreator(address caller);
     error InvalidBallot(uint256 length, uint256 maxRecipients);
-    error WeightMismatch(uint256 weightsSum, uint256 amount);
-    error DuplicateRecipient(address account);
-    error TooManyCandidates(uint256 epoch, uint256 maxCandidates);
-    error EpochNotEnded(uint256 epoch, uint256 currentEpoch);
-    error AlreadyClaimed(uint256 epoch, address recipient);
-    error NotEligible(uint256 epoch, address recipient, uint256 votes, uint256 threshold);
-    error NothingToClaim(uint256 epoch, address recipient);
+    error NothingToClaim();
 
     event Initialized(
-        address indexed id20,
-        address indexed gauge,
-        address indexed registry,
-        uint256 lockEpochs,
-        uint256 maxRecipients
+        address indexed id20, address indexed gauge, address indexed creator, uint256 maxRecipients
     );
-    event Deposited(
-        address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 unlockEpoch
-    );
-    event Withdrawn(
-        address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 amountRemaining
-    );
+    event Deposited(address indexed sponsor, uint256 amount, uint256 principal);
+    event Withdrawn(address indexed sponsor, uint256 amount, uint256 principalRemaining);
     event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 unallocatedYield);
-    event Voted(
+    event RewardsAllocated(
         uint256 indexed epoch,
-        uint256 indexed tokenId,
-        address indexed owner,
+        address indexed creator,
         uint256 amount,
         address[] recipients,
-        uint256[] weights
+        uint256[] weightsBps
     );
-    event YieldCheckpointed(uint256 indexed epoch, uint256 amount, uint256 unallocatedRemaining);
-    event EligibilityCached(uint256 indexed epoch, uint256 eligibleVotes, uint256 threshold);
-    event YieldClaimed(
-        uint256 indexed epoch, address indexed recipient, uint256 amount, uint256 totalEpochYield
-    );
+    event YieldClaimed(address indexed recipient, uint256 amount, uint256[] epochs);
 
     constructor() {
         _IMPLEMENTATION = address(this);
         initialized = true;
     }
 
-    /// @notice Configure this clone for one Id20 + gauge + central registry, then activate.
-    /// @param lockEpochs_ Epochs each deposit stays locked; must be in `[1, MAX_LOCK_EPOCHS]`.
-    /// @param maxRecipients_ Max ballot size and equal-share divisor; in `[1, MAX_RECIPIENTS_CAP]`.
+    /// @notice Configure this clone for one Id20 + gauge + creator, then activate.
+    /// @param maxRecipients_ Max allocation length; in `[1, MAX_RECIPIENTS_CAP]`.
+    /// @param creator_ Sole address allowed to call `allocateRewards`.
     function initialize(
         IERC20 id20_,
         IId20Gauge gauge_,
-        IPositionRegistry registry_,
-        uint256 lockEpochs_,
-        uint256 maxRecipients_
+        uint256 maxRecipients_,
+        address creator_
     ) external {
         if (address(this) == _IMPLEMENTATION) revert NotClone();
         if (initialized) revert AlreadyInitialized();
         if (
-            address(id20_) == address(0) || address(gauge_) == address(0)
-                || address(registry_) == address(0)
+            address(id20_) == address(0) || address(gauge_) == address(0) || creator_ == address(0)
         ) {
             revert ZeroAddress();
-        }
-        if (lockEpochs_ == 0 || lockEpochs_ > MAX_LOCK_EPOCHS) {
-            revert InvalidLockEpochs(lockEpochs_, MAX_LOCK_EPOCHS);
         }
         if (maxRecipients_ == 0 || maxRecipients_ > MAX_RECIPIENTS_CAP) {
             revert InvalidMaxRecipients(maxRecipients_, MAX_RECIPIENTS_CAP);
@@ -183,16 +115,12 @@ contract Rewards is ReentrancyGuard {
         initialized = true;
         id20 = id20_;
         gauge = gauge_;
-        registry = registry_;
-        lockEpochs = uint64(lockEpochs_);
         maxRecipients = maxRecipients_;
-        lastCheckpointEpoch = block.timestamp / EPOCH_DURATION;
+        creator = creator_;
 
         gauge_.activate();
 
-        emit Initialized(
-            address(id20_), address(gauge_), address(registry_), lockEpochs_, maxRecipients_
-        );
+        emit Initialized(address(id20_), address(gauge_), creator_, maxRecipients_);
     }
 
     /// @notice Current weekly epoch (`block.timestamp / 1 weeks`).
@@ -200,7 +128,7 @@ contract Rewards is ReentrancyGuard {
         return block.timestamp / EPOCH_DURATION;
     }
 
-    /// @notice Id20 held above outstanding sponsor principal (includes unclaimed epoch pots).
+    /// @notice Id20 held above outstanding sponsor principal (includes unclaimed shares).
     function accruedYield() public view returns (uint256) {
         uint256 balance = id20.balanceOf(address(this));
         uint256 principal = totalPrincipal;
@@ -210,7 +138,7 @@ contract Rewards is ReentrancyGuard {
         }
     }
 
-    /// @notice Surplus not yet locked into an epoch pot.
+    /// @notice Surplus not yet assigned to epoch shares.
     function unallocatedYield() public view returns (uint256) {
         uint256 surplus = accruedYield();
         uint256 allocated = allocatedYield;
@@ -220,85 +148,29 @@ contract Rewards is ReentrancyGuard {
         }
     }
 
-    /// @notice Number of unique addresses that received votes in `epoch`.
-    function epochCandidateCount(uint256 epoch) external view returns (uint256) {
-        return _epochCandidates[epoch].length;
-    }
-
-    /// @notice Candidate at index `i` for `epoch` (order of first vote).
-    function epochCandidateAt(uint256 epoch, uint256 i) external view returns (address) {
-        return _epochCandidates[epoch][i];
-    }
-
-    /// @notice Live equal-share midpoint for `epoch`: `ceil(totalVotes / maxRecipients)`.
-    /// @dev Rises as votes pile up. A recipient needs `votesFor >= threshold` to be eligible
-    ///      (equivalently `votesFor * maxRecipients >= totalVotes`). Returns 0 when no votes.
-    function eligibilityThreshold(uint256 epoch) public view returns (uint256) {
-        uint256 total = totalVotes[epoch];
-        if (total == 0) return 0;
-        return (total + maxRecipients - 1) / maxRecipients;
-    }
-
-    /// @notice True if `recipient` clears the equal-share bar for `epoch`.
-    function isEligible(uint256 epoch, address recipient) public view returns (bool) {
-        uint256 total = totalVotes[epoch];
-        if (total == 0) return false;
-        return votesFor[epoch][recipient] * maxRecipients >= total;
-    }
-
-    /// @notice Id20 `recipient` can claim for `epoch` (0 if below the midpoint / not ready).
-    function claimable(uint256 epoch, address recipient) public view returns (uint256) {
-        if (epoch >= currentEpoch()) return 0;
-        if (hasClaimed[epoch][recipient]) return 0;
-
-        uint256 pot = epochYield[epoch];
-        uint256 weight = votesFor[epoch][recipient];
-        if (pot == 0 || weight == 0) return 0;
-        if (!isEligible(epoch, recipient)) return 0;
-
-        uint256 eligibleVotes = epochEligibilityCached[epoch]
-            ? epochEligibleVotes[epoch]
-            : _eligibleVotesSum(epoch);
-        if (eligibleVotes == 0) return 0;
-        return (pot * weight) / eligibleVotes;
-    }
-
-    /// @notice Deposit Id20 and mint a transferable position on the central registry.
-    function deposit(uint256 amount) external nonReentrant returns (uint256 tokenId) {
-        _checkpointYield();
+    /// @notice Deposit Id20; credits `principalOf[msg.sender]` (withdrawable anytime).
+    function deposit(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
 
         address sponsor = msg.sender;
         id20.safeTransferFrom(sponsor, address(this), amount);
 
-        uint256 unlockEpoch = currentEpoch() + lockEpochs;
-        tokenId = registry.mint(sponsor, _toUint128(amount), uint64(unlockEpoch));
-
+        principalOf[sponsor] += amount;
         totalPrincipal += amount;
 
-        emit Deposited(sponsor, tokenId, amount, unlockEpoch);
+        emit Deposited(sponsor, amount, principalOf[sponsor]);
     }
 
-    /// @notice Withdraw principal from an unlocked position owned by the caller on the registry.
-    function withdraw(uint256 tokenId, uint256 amount) external nonReentrant {
-        _checkpointYield();
+    /// @notice Withdraw principal owed to the caller (no lock).
+    function withdraw(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
 
         address sponsor = msg.sender;
-        if (IERC721(address(registry)).ownerOf(tokenId) != sponsor) {
-            revert NotPositionOwner(sponsor, tokenId);
-        }
-
-        (address system, uint128 principal, uint64 unlockEpoch) = registry.positions(tokenId);
-        if (system != address(this)) revert WrongSystem(address(this), system);
-
-        uint256 epoch = currentEpoch();
-        if (epoch < unlockEpoch) revert PositionLocked(tokenId, unlockEpoch, epoch);
-        if (amount > principal) revert InsufficientPrincipal(tokenId, principal, amount);
-
-        uint128 remaining = registry.reduceAmount(tokenId, _toUint128(amount));
+        uint256 principal = principalOf[sponsor];
+        if (amount > principal) revert InsufficientPrincipal(sponsor, principal, amount);
 
         unchecked {
+            principalOf[sponsor] = principal - amount;
             totalPrincipal -= amount;
         }
 
@@ -309,173 +181,99 @@ contract Rewards is ReentrancyGuard {
             revert Insolvency(balance, totalPrincipal);
         }
 
-        emit Withdrawn(sponsor, tokenId, amount, remaining);
+        emit Withdrawn(sponsor, amount, principalOf[sponsor]);
     }
 
     /// @notice Permissionless pull of this system's accrued Id20 gauge rewards into the vault.
     function claimGaugeRewards() external nonReentrant returns (uint256 claimed) {
-        _checkpointYield();
         IId20Gauge.AccountState memory state = gauge.accountState(address(this));
         if (state.claimableReward == 0) revert NoGaugeRewards();
         claimed = gauge.claim(address(this));
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());
     }
 
-    /// @notice Cast this position's full amount as vote weight for the current epoch.
-    /// @dev Once per locked `tokenId` per epoch. Ballot length ∈ `[1, maxRecipients]`.
-    ///      Voting raises `totalVotes`, which raises `eligibilityThreshold` for everyone.
-    function vote(uint256 tokenId, address[] calldata recipients_, uint256[] calldata weights)
+    /// @notice Creator assigns all unallocated yield for the current epoch by bps.
+    /// @dev Walks the recipient list backward from the last entry down to index 1,
+    ///      crediting `amount * bps / BPS` (capped by remaining). Index 0 then receives
+    ///      whatever is left — no total-bps sum check. Duplicate recipients are allowed
+    ///      (shares accumulate). Does not depend on creator principal.
+    function allocateRewards(address[] calldata recipients_, uint256[] calldata weightsBps)
         external
         nonReentrant
     {
-        _checkpointYield();
+        if (msg.sender != creator) revert OnlyCreator(msg.sender);
 
         uint256 length = recipients_.length;
-        if (length == 0 || length > maxRecipients || length != weights.length) {
+        if (length == 0 || length > maxRecipients || length != weightsBps.length) {
             revert InvalidBallot(length, maxRecipients);
         }
 
-        address owner = msg.sender;
-        if (IERC721(address(registry)).ownerOf(tokenId) != owner) {
-            revert NotPositionOwner(owner, tokenId);
-        }
-
-        (address system, uint128 amount, uint64 unlockEpoch) = registry.positions(tokenId);
-        if (system != address(this)) revert WrongSystem(address(this), system);
+        uint256 amount = unallocatedYield();
         if (amount == 0) revert ZeroAmount();
 
         uint256 epoch = currentEpoch();
-        if (epoch >= unlockEpoch) revert PositionUnlocked(tokenId, unlockEpoch, epoch);
-        if (hasVoted[epoch][tokenId]) revert AlreadyVoted(epoch, tokenId);
+        uint256 distributed;
 
-        uint256 weightsSum;
-        for (uint256 i; i < length; ++i) {
+        // Allocate from the end toward the 2nd recipient; first gets the remainder.
+        for (uint256 i = length - 1; i != 0; --i) {
             address recipient = recipients_[i];
-            uint256 weight = weights[i];
             if (recipient == address(0)) revert ZeroAddress();
-            if (weight == 0) revert ZeroAmount();
 
-            for (uint256 j; j < i; ++j) {
-                if (recipients_[j] == recipient) revert DuplicateRecipient(recipient);
+            uint256 remaining;
+            unchecked {
+                remaining = amount - distributed;
             }
-
-            weightsSum += weight;
-            _addCandidate(epoch, recipient);
-            votesFor[epoch][recipient] += weight;
-        }
-        if (weightsSum != amount) revert WeightMismatch(weightsSum, amount);
-
-        hasVoted[epoch][tokenId] = true;
-        totalVotes[epoch] += amount;
-
-        emit Voted(epoch, tokenId, owner, amount, recipients_, weights);
-    }
-
-    /// @notice Permissionless claim of an eligible recipient's pro-rata share of `epoch`'s pot.
-    /// @dev Must clear the equal-share midpoint. Share uses eligible weights only.
-    function claim(uint256 epoch, address recipient) external nonReentrant returns (uint256 share) {
-        _checkpointYield();
-
-        uint256 current = currentEpoch();
-        if (epoch >= current) revert EpochNotEnded(epoch, current);
-        if (recipient == address(0)) revert ZeroAddress();
-        if (hasClaimed[epoch][recipient]) revert AlreadyClaimed(epoch, recipient);
-
-        uint256 total = totalVotes[epoch];
-        uint256 weight = votesFor[epoch][recipient];
-        uint256 threshold = eligibilityThreshold(epoch);
-        if (total == 0 || weight == 0) revert NothingToClaim(epoch, recipient);
-        if (weight * maxRecipients < total) {
-            revert NotEligible(epoch, recipient, weight, threshold);
-        }
-
-        _cacheEligibility(epoch);
-
-        uint256 pot = epochYield[epoch];
-        uint256 eligibleVotes = epochEligibleVotes[epoch];
-        if (pot == 0 || eligibleVotes == 0) revert NothingToClaim(epoch, recipient);
-
-        share = (pot * weight) / eligibleVotes;
-        if (share == 0) revert NothingToClaim(epoch, recipient);
-
-        hasClaimed[epoch][recipient] = true;
-        epochPaid[epoch] += share;
-        epochClaimedWeight[epoch] += weight;
-
-        unchecked {
-            allocatedYield -= share;
-        }
-
-        // When every eligible weight has claimed, release integer-division dust.
-        // Ineligible votes are excluded from the denominator, so the pot goes to eligibles only.
-        if (epochClaimedWeight[epoch] == eligibleVotes) {
-            uint256 dust = pot - epochPaid[epoch];
-            if (dust > 0) {
+            uint256 bps = weightsBps[i];
+            uint256 share;
+            if (remaining != 0 && bps != 0) {
+                if (bps >= BPS || amount > type(uint256).max / bps) {
+                    share = remaining;
+                } else {
+                    share = (amount * bps) / BPS;
+                    if (share > remaining) share = remaining;
+                }
                 unchecked {
-                    allocatedYield -= dust;
+                    distributed += share;
+                    shareOf[epoch][recipient] += share;
                 }
             }
         }
 
-        id20.safeTransfer(recipient, share);
-        emit YieldClaimed(epoch, recipient, share, pot);
-    }
-
-    /// @dev On first touch in a new epoch, lock unallocated surplus into the epoch that just
-    ///      ended — but only if that epoch received votes. Otherwise surplus stays unallocated.
-    function _checkpointYield() internal {
-        uint256 epoch = currentEpoch();
-        uint256 last = lastCheckpointEpoch;
-        if (epoch == last) return;
-
-        uint256 fresh = unallocatedYield();
-        if (fresh > 0 && totalVotes[last] > 0) {
-            epochYield[last] += fresh;
-            allocatedYield += fresh;
-            emit YieldCheckpointed(last, fresh, 0);
-        } else if (fresh > 0) {
-            emit YieldCheckpointed(last, 0, fresh);
+        address first = recipients_[0];
+        if (first == address(0)) revert ZeroAddress();
+        unchecked {
+            uint256 share = amount - distributed;
+            if (share != 0) shareOf[epoch][first] += share;
         }
 
-        lastCheckpointEpoch = epoch;
+        epochYield[epoch] += amount;
+        allocatedYield += amount;
+
+        emit RewardsAllocated(epoch, msg.sender, amount, recipients_, weightsBps);
     }
 
-    function _addCandidate(uint256 epoch, address recipient) private {
-        if (_isEpochCandidate[epoch][recipient]) return;
-        if (_epochCandidates[epoch].length >= MAX_EPOCH_CANDIDATES) {
-            revert TooManyCandidates(epoch, MAX_EPOCH_CANDIDATES);
+    /// @notice Claim the caller's recorded shares for each listed `epochs` entry.
+    /// @dev Zeros `shareOf` per epoch as it goes. Skips epochs with a zero share.
+    function claim(uint256[] calldata epochs) external nonReentrant returns (uint256 total) {
+        address recipient = msg.sender;
+        uint256 length = epochs.length;
+        if (length == 0) revert NothingToClaim();
+
+        for (uint256 i; i < length; ++i) {
+            uint256 epoch = epochs[i];
+            uint256 share = shareOf[epoch][recipient];
+            if (share == 0) continue;
+
+            shareOf[epoch][recipient] = 0;
+            total += share;
         }
-        _isEpochCandidate[epoch][recipient] = true;
-        _epochCandidates[epoch].push(recipient);
-    }
+        if (total == 0) revert NothingToClaim();
 
-    /// @dev Cache the sum of weights that clear the equal-share bar (idempotent).
-    function _cacheEligibility(uint256 epoch) private {
-        if (epochEligibilityCached[epoch]) return;
-
-        uint256 eligibleVotes = _eligibleVotesSum(epoch);
-        epochEligibleVotes[epoch] = eligibleVotes;
-        epochEligibilityCached[epoch] = true;
-        emit EligibilityCached(epoch, eligibleVotes, eligibilityThreshold(epoch));
-    }
-
-    function _eligibleVotesSum(uint256 epoch) private view returns (uint256 eligibleVotes) {
-        uint256 total = totalVotes[epoch];
-        if (total == 0) return 0;
-
-        address[] storage candidates = _epochCandidates[epoch];
-        uint256 n = candidates.length;
-        uint256 cap = maxRecipients;
-        for (uint256 i; i < n; ++i) {
-            uint256 weight = votesFor[epoch][candidates[i]];
-            if (weight * cap >= total) {
-                eligibleVotes += weight;
-            }
+        unchecked {
+            allocatedYield -= total;
         }
-    }
 
-    function _toUint128(uint256 value) private pure returns (uint128) {
-        require(value <= type(uint128).max, "amount overflow");
-        return uint128(value);
+        id20.safeTransfer(recipient, total);
+        emit YieldClaimed(recipient, total, epochs);
     }
 }
