@@ -20,6 +20,7 @@ contract DeployCampaignScriptTest is Test {
         (CampaignFactory factoryOnly, address campaignNone) = script.run();
         assertTrue(address(factoryOnly) != address(0));
         assertTrue(factoryOnly.implementation() != address(0));
+        assertTrue(address(factoryOnly.registry()) != address(0));
         assertEq(campaignNone, address(0));
 
         MockId20 token = new MockId20();

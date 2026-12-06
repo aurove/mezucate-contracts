@@ -9,6 +9,7 @@ import {IId20Gauge} from "../src/interfaces/IId20Gauge.sol";
 import {Id20Interactions} from "../src/interfaces/Id20Interactions.sol";
 import {Campaign} from "../src/Campaign.sol";
 import {CampaignFactory} from "../src/CampaignFactory.sol";
+import {IPositionRegistry} from "../src/interfaces/IPositionRegistry.sol";
 import {Vault} from "../src/interfaces/Vault.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
@@ -44,6 +45,7 @@ contract CampaignTest is Test {
         assertTrue(gauge.activatedOf(address(campaign)));
         assertEq(campaign.maxRecipients(), MAX_RECIPIENTS);
         assertEq(campaign.creator(), address(this));
+        assertEq(address(campaign.registry()), address(factory.registry()));
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);
@@ -95,8 +97,9 @@ contract CampaignTest is Test {
 
     function test_ImplementationCannotBeInitialized() public {
         address impl = factory.implementation();
+        IPositionRegistry reg = factory.registry();
         vm.expectRevert(Campaign.NotClone.selector);
-        Campaign(impl).initialize(token, gauge, MAX_RECIPIENTS, address(this));
+        Campaign(impl).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
     }
 
     function test_FactoryIndexesSystemsAndRejectsZeroAddresses() public {
@@ -116,15 +119,16 @@ contract CampaignTest is Test {
 
     function test_CloneInitializeRejectsZeroAddressesGaugeMismatchAndReinit() public {
         address clone = Clones.clone(factory.implementation());
+        IPositionRegistry reg = factory.registry();
 
         vm.expectRevert(Vault.ZeroAddress.selector);
-        Campaign(clone).initialize(IERC20(address(0)), gauge, MAX_RECIPIENTS, address(this));
+        Campaign(clone).initialize(IERC20(address(0)), gauge, MAX_RECIPIENTS, address(this), reg);
 
         vm.expectRevert(Id20Interactions.InvalidGauge.selector);
-        Campaign(clone).initialize(token, IId20Gauge(address(0)), MAX_RECIPIENTS, address(this));
+        Campaign(clone).initialize(token, IId20Gauge(address(0)), MAX_RECIPIENTS, address(this), reg);
 
         vm.expectRevert(Vault.ZeroAddress.selector);
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(0));
+        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(0), reg);
 
         MockId20 otherToken = new MockId20();
         MockId20Gauge mismatched = new MockId20Gauge(otherToken);
@@ -133,14 +137,14 @@ contract CampaignTest is Test {
                 Id20Interactions.GaugeMismatch.selector, address(token), address(otherToken)
             )
         );
-        Campaign(clone).initialize(token, mismatched, MAX_RECIPIENTS, address(this));
+        Campaign(clone).initialize(token, mismatched, MAX_RECIPIENTS, address(this), reg);
 
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this));
+        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
         vm.expectRevert(Campaign.AlreadyInitialized.selector);
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this));
+        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
 
         vm.expectRevert(Campaign.AlreadyInitialized.selector);
-        campaign.initialize(token, gauge, MAX_RECIPIENTS, address(this));
+        campaign.initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
     }
 
     function test_OnlyCreatorCanAllocateRewards() public {
@@ -173,7 +177,6 @@ contract CampaignTest is Test {
         assertEq(campaign.allocatedYield(), 100 ether);
         assertEq(campaign.shareOf(epoch, schoolA), 60 ether);
         assertEq(campaign.shareOf(epoch, schoolB), 40 ether);
-        assertEq(campaign.principalOf(address(this)), 0);
     }
 
     function test_AllocateRewardsFirstRecipientGetsRemainder() public {
@@ -343,7 +346,7 @@ contract CampaignTest is Test {
 
     function test_WithdrawPreservesAllocatedYield() public {
         vm.prank(alice);
-        campaign.deposit(100 ether);
+        uint256 tokenId = campaign.deposit(100 ether);
         _fundYield(20 ether);
 
         address[] memory recipients_ = new address[](1);
@@ -351,7 +354,7 @@ contract CampaignTest is Test {
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
         vm.prank(alice);
-        campaign.withdraw(100 ether);
+        campaign.withdraw(tokenId, 100 ether);
 
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(token.balanceOf(address(campaign)), 20 ether);
@@ -382,8 +385,8 @@ contract CampaignTest is Test {
 
         vm.startPrank(alice);
         token.approve(address(other), type(uint256).max);
-        campaign.deposit(100 ether);
-        other.deposit(10 ether);
+        uint256 id1 = campaign.deposit(100 ether);
+        uint256 id2 = other.deposit(10 ether);
         vm.stopPrank();
 
         token.mint(address(other), 5 ether);
@@ -392,8 +395,12 @@ contract CampaignTest is Test {
         recipients_[0] = schoolA;
         other.allocateRewards(recipients_, _oneRecipientAmounts());
 
-        assertEq(campaign.principalOf(alice), 100 ether);
-        assertEq(other.principalOf(alice), 10 ether);
+        assertEq(factory.registry().amountOf(id1), 100 ether);
+        assertEq(factory.registry().vaultOf(id1), address(campaign));
+        assertEq(factory.registry().amountOf(id2), 10 ether);
+        assertEq(factory.registry().vaultOf(id2), address(other));
+        assertEq(campaign.totalPrincipal(), 100 ether);
+        assertEq(other.totalPrincipal(), 10 ether);
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(other.shareOf(other.currentEpoch(), schoolA), 5 ether);
     }

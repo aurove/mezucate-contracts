@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 import {Id20Interactions} from "./interfaces/Id20Interactions.sol";
+import {IPositionRegistry} from "./interfaces/IPositionRegistry.sol";
 import {Vault} from "./interfaces/Vault.sol";
 
 /// @title Campaign
@@ -62,14 +63,16 @@ contract Campaign is Vault, Id20Interactions {
         initialized = true;
     }
 
-    /// @notice Configure this clone for one Id20 + gauge + creator, then activate.
+    /// @notice Configure this clone for one Id20 + gauge + creator + registry, then activate.
     /// @param maxRecipients_ Max allocation length; in `[1, MAX_RECIPIENTS_CAP]`.
     /// @param creator_ Sole address allowed to call `allocateRewards`.
+    /// @param registry_ Shared {IPositionRegistry} for principal NFTs.
     function initialize(
         IERC20 id20_,
         IId20Gauge gauge_,
         uint256 maxRecipients_,
-        address creator_
+        address creator_,
+        IPositionRegistry registry_
     ) external {
         if (address(this) == _IMPLEMENTATION) revert NotClone();
         if (initialized) revert AlreadyInitialized();
@@ -82,6 +85,7 @@ contract Campaign is Vault, Id20Interactions {
 
         initialized = true;
         _setId20(id20_);
+        _setRegistry(registry_);
         _setGauge(gauge_);
         _requireGaugeId20(address(id20_));
         maxRecipients = maxRecipients_;

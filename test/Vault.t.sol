@@ -2,14 +2,18 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Test} from "forge-std/Test.sol";
 
+import {IPositionRegistry} from "../src/interfaces/IPositionRegistry.sol";
+import {PositionRegistry} from "../src/PositionRegistry.sol";
 import {Vault} from "../src/interfaces/Vault.sol";
 import {VaultHarness} from "./harness/VaultHarness.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 
 contract VaultTest is Test {
     MockId20 internal token;
+    PositionRegistry internal registry;
     VaultHarness internal vault;
 
     address internal alice = makeAddr("alice");
@@ -17,8 +21,12 @@ contract VaultTest is Test {
 
     function setUp() public {
         token = new MockId20();
+        // This test contract acts as the factory for registry registration.
+        registry = new PositionRegistry(address(this));
         vault = new VaultHarness();
         vault.setId20(token);
+        vault.setRegistry(registry);
+        registry.registerSystem(address(vault));
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);
@@ -29,20 +37,28 @@ contract VaultTest is Test {
         token.approve(address(vault), type(uint256).max);
     }
 
-    function test_SetId20RejectsZeroAndCreditsAsset() public {
+    function test_SetId20AndRegistryRejectZero() public {
         VaultHarness fresh = new VaultHarness();
         vm.expectRevert(Vault.ZeroAddress.selector);
         fresh.setId20(IERC20(address(0)));
 
+        vm.expectRevert(Vault.ZeroAddress.selector);
+        fresh.setRegistry(IPositionRegistry(address(0)));
+
         fresh.setId20(token);
+        fresh.setRegistry(registry);
         assertEq(address(fresh.id20()), address(token));
+        assertEq(address(fresh.registry()), address(registry));
     }
 
-    function test_DepositCreditsPrincipal() public {
+    function test_DepositMintsPositionNft() public {
         vm.prank(alice);
-        vault.deposit(100 ether);
+        uint256 tokenId = vault.deposit(100 ether);
 
-        assertEq(vault.principalOf(alice), 100 ether);
+        assertEq(tokenId, 1);
+        assertEq(IERC721(address(registry)).ownerOf(tokenId), alice);
+        assertEq(registry.amountOf(tokenId), 100 ether);
+        assertEq(registry.vaultOf(tokenId), address(vault));
         assertEq(vault.totalPrincipal(), 100 ether);
         assertEq(token.balanceOf(address(vault)), 100 ether);
         assertEq(vault.accruedYield(), 0);
@@ -50,77 +66,99 @@ contract VaultTest is Test {
 
     function test_WithdrawReturnsPrincipalAndLeavesSurplus() public {
         vm.prank(alice);
-        vault.deposit(100 ether);
+        uint256 tokenId = vault.deposit(100 ether);
         token.mint(address(vault), 25 ether);
 
         vm.prank(alice);
-        vault.withdraw(60 ether);
+        vault.withdraw(tokenId, 60 ether);
 
         assertEq(token.balanceOf(alice), 1_000 ether - 100 ether + 60 ether);
-        assertEq(vault.principalOf(alice), 40 ether);
+        assertEq(registry.amountOf(tokenId), 40 ether);
         assertEq(vault.totalPrincipal(), 40 ether);
         assertEq(vault.accruedYield(), 25 ether);
     }
 
-    function test_DepositAndWithdrawRejectZeroAndOverdraw() public {
+    function test_FullWithdrawBurnsPosition() public {
+        vm.prank(alice);
+        uint256 tokenId = vault.deposit(50 ether);
+
+        vm.prank(alice);
+        vault.withdraw(tokenId, 50 ether);
+
+        assertEq(vault.totalPrincipal(), 0);
+        vm.expectRevert();
+        registry.ownerOf(tokenId);
+    }
+
+    function test_DepositAndWithdrawRejectZeroAndUnauthorized() public {
         vm.expectRevert(Vault.ZeroAmount.selector);
         vm.prank(alice);
         vault.deposit(0);
 
         vm.prank(alice);
-        vault.deposit(50 ether);
+        uint256 tokenId = vault.deposit(50 ether);
 
         vm.expectRevert(Vault.ZeroAmount.selector);
         vm.prank(alice);
-        vault.withdraw(0);
+        vault.withdraw(tokenId, 0);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(Vault.InsufficientPrincipal.selector, bob, 0, 1 ether)
-        );
+        vm.expectRevert(abi.encodeWithSelector(Vault.NotPositionOwner.selector, tokenId, bob));
         vm.prank(bob);
-        vault.withdraw(1 ether);
+        vault.withdraw(tokenId, 1 ether);
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                Vault.InsufficientPrincipal.selector, alice, 50 ether, 51 ether
+                PositionRegistry.InsufficientAmount.selector, tokenId, 50 ether, 51 ether
             )
         );
         vm.prank(alice);
-        vault.withdraw(51 ether);
+        vault.withdraw(tokenId, 51 ether);
     }
 
     function test_WithdrawRevertsOnInsolvency() public {
         vm.prank(alice);
-        vault.deposit(100 ether);
+        uint256 tokenId = vault.deposit(100 ether);
         deal(address(token), address(vault), 40 ether);
 
         vm.expectRevert(abi.encodeWithSelector(Vault.Insolvency.selector, 39 ether, 99 ether));
         vm.prank(alice);
-        vault.withdraw(1 ether);
+        vault.withdraw(tokenId, 1 ether);
     }
 
     function test_WithdrawRespectsReservedFloor() public {
         vm.prank(alice);
-        vault.deposit(100 ether);
+        uint256 tokenId = vault.deposit(100 ether);
         token.mint(address(vault), 20 ether);
         vault.setReserved(20 ether);
 
         vm.prank(alice);
-        vault.withdraw(100 ether);
+        vault.withdraw(tokenId, 100 ether);
 
         assertEq(token.balanceOf(address(vault)), 20 ether);
         assertEq(vault.accruedYield(), 20 ether);
 
-        // Draining below reserved floor reverts.
-        // balance 10 + deposit 10 → 20; principal 10; reserved 15 → floor 25.
         deal(address(token), address(vault), 10 ether);
         vm.prank(alice);
-        vault.deposit(10 ether);
+        uint256 tokenId2 = vault.deposit(10 ether);
         vault.setReserved(15 ether);
-        // After withdrawing 5: balance 15, principal 5, floor 20 → insolvency.
         vm.expectRevert(abi.encodeWithSelector(Vault.Insolvency.selector, 15 ether, 5 ether));
         vm.prank(alice);
-        vault.withdraw(5 ether);
+        vault.withdraw(tokenId2, 5 ether);
+    }
+
+    function test_TransferredPositionCanBeWithdrawnByNewOwner() public {
+        vm.prank(alice);
+        uint256 tokenId = vault.deposit(80 ether);
+
+        vm.prank(alice);
+        IERC721(address(registry)).transferFrom(alice, bob, tokenId);
+
+        vm.prank(bob);
+        vault.withdraw(tokenId, 30 ether);
+
+        assertEq(registry.amountOf(tokenId), 50 ether);
+        assertEq(token.balanceOf(bob), 1_000 ether + 30 ether);
+        assertEq(vault.totalPrincipal(), 50 ether);
     }
 
     function test_TransferAssetMovesId20() public {

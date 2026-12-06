@@ -2,34 +2,45 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+import {IPositionRegistry} from "./IPositionRegistry.sol";
+
 /// @title Vault
-/// @notice Principal accounting for an Id20-backed sponsor vault: deposits credit
-///         `principalOf`, withdrawals return principal, and surplus above
-///         `totalPrincipal` is treated as accrued yield.
-/// @dev Abstract — extenders set `id20` via {_setId20} and may override
-///      {_solvencyFloor} to reserve assets (e.g. allocated yield) against withdraw.
+/// @notice Id20 custody + aggregate principal for a sponsor vault. Per-position
+///         principal lives on {IPositionRegistry} NFTs minted at deposit.
+/// @dev Abstract — extenders set `id20` / `registry` and may override {_solvencyFloor}
+///      to reserve assets (e.g. allocated yield) against withdraw.
 abstract contract Vault is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     /// @notice Id20 held by this vault (set once by the extender).
     IERC20 public id20;
 
-    /// @notice Aggregate principal owed across depositors.
-    uint256 public totalPrincipal;
+    /// @notice Central position NFT ledger (set once by the extender).
+    IPositionRegistry public registry;
 
-    /// @notice Principal deposited by each account (withdrawable anytime).
-    mapping(address account => uint256) public principalOf;
+    /// @notice Aggregate principal owed across open positions in this vault.
+    uint256 public totalPrincipal;
 
     error ZeroAddress();
     error ZeroAmount();
-    error InsufficientPrincipal(address account, uint256 amount, uint256 requested);
+    error NotPositionOwner(uint256 tokenId, address caller);
+    error WrongVault(uint256 tokenId, address expected, address caller);
     error Insolvency(uint256 balance, uint256 totalPrincipal_);
 
-    event Deposited(address indexed sponsor, uint256 amount, uint256 principal);
-    event Withdrawn(address indexed sponsor, uint256 amount, uint256 principalRemaining);
+    event Deposited(
+        address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 totalPrincipal
+    );
+    event Withdrawn(
+        address indexed sponsor,
+        uint256 indexed tokenId,
+        uint256 amount,
+        uint256 positionRemaining,
+        uint256 totalPrincipal
+    );
 
     /// @notice Id20 held above outstanding principal (includes any reserved surplus).
     function accruedYield() public view returns (uint256) {
@@ -41,29 +52,37 @@ abstract contract Vault is ReentrancyGuard {
         }
     }
 
-    /// @notice Deposit Id20; credits `principalOf[msg.sender]` (withdrawable anytime).
-    function deposit(uint256 amount) external nonReentrant {
+    /// @notice Deposit Id20 and mint a new position NFT to the caller.
+    function deposit(uint256 amount) external nonReentrant returns (uint256 tokenId) {
         if (amount == 0) revert ZeroAmount();
 
         address sponsor = msg.sender;
         id20.safeTransferFrom(sponsor, address(this), amount);
 
-        principalOf[sponsor] += amount;
+        tokenId = registry.mint(sponsor, amount);
         totalPrincipal += amount;
 
-        emit Deposited(sponsor, amount, principalOf[sponsor]);
+        emit Deposited(sponsor, tokenId, amount, totalPrincipal);
     }
 
-    /// @notice Withdraw principal owed to the caller.
-    function withdraw(uint256 amount) external nonReentrant {
+    /// @notice Withdraw principal from a position the caller owns in this vault.
+    function withdraw(uint256 tokenId, uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
 
         address sponsor = msg.sender;
-        uint256 principal = principalOf[sponsor];
-        if (amount > principal) revert InsufficientPrincipal(sponsor, principal, amount);
+        if (IERC721(address(registry)).ownerOf(tokenId) != sponsor) {
+            revert NotPositionOwner(tokenId, sponsor);
+        }
 
+        address vault = registry.vaultOf(tokenId);
+        if (vault != address(this)) revert WrongVault(tokenId, vault, address(this));
+
+        uint256 current = registry.amountOf(tokenId);
+        registry.reduceAmount(tokenId, amount);
+
+        uint256 remaining;
         unchecked {
-            principalOf[sponsor] = principal - amount;
+            remaining = current - amount;
             totalPrincipal -= amount;
         }
 
@@ -73,7 +92,7 @@ abstract contract Vault is ReentrancyGuard {
         uint256 floor = _solvencyFloor();
         if (balance < floor) revert Insolvency(balance, totalPrincipal);
 
-        emit Withdrawn(sponsor, amount, principalOf[sponsor]);
+        emit Withdrawn(sponsor, tokenId, amount, remaining, totalPrincipal);
     }
 
     /// @dev Minimum Id20 balance that must remain after a principal withdrawal.
@@ -86,6 +105,12 @@ abstract contract Vault is ReentrancyGuard {
     function _setId20(IERC20 id20_) internal {
         if (address(id20_) == address(0)) revert ZeroAddress();
         id20 = id20_;
+    }
+
+    /// @dev One-time position registry wiring for clone initialize paths.
+    function _setRegistry(IPositionRegistry registry_) internal {
+        if (address(registry_) == address(0)) revert ZeroAddress();
+        registry = registry_;
     }
 
     /// @dev Transfer Id20 out of the vault (for extender claim paths).

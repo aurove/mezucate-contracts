@@ -6,17 +6,19 @@ Foundry workspace for **Mezucate** smart contracts.
 
 ```
 CampaignFactory
+├── PositionRegistry (shared ERC721 mPOS — principal source of truth)
 └── Campaign clones (per Id20 + maxRecipients; creator = factory caller)
-    ├── Vault (abstract principal accounting)
+    ├── Vault (Id20 custody + totalPrincipal; mint/reduce via registry)
     └── Id20Interactions (abstract gauge read/write)
 ```
 
-- **`Vault`**: abstract principal ledger — `deposit` / `withdraw`, `principalOf`, `totalPrincipal`, `accruedYield`
+- **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
+- **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim
 - **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + multi-epoch claim
 - **`maxRecipients`**: set at system create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
-- Sponsors deposit and withdraw anytime (no NFT positions, no lock epochs); withdrawals keep `allocatedYield` reserved
+- Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this system's gauge accrual into the vault
 - Yield flow:

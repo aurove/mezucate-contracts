@@ -6,14 +6,18 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {IId20Gauge} from "./interfaces/IId20Gauge.sol";
 import {Campaign} from "./Campaign.sol";
+import {PositionRegistry} from "./PositionRegistry.sol";
 
 /// @title CampaignFactory
-/// @notice Deploys EIP-1167 Campaign clones for sponsor systems.
+/// @notice Deploys a shared {PositionRegistry} and EIP-1167 Campaign clones.
 contract CampaignFactory {
     using Clones for address;
 
     /// @notice Logic contract cloned for every new sponsor system.
     address public immutable implementation;
+
+    /// @notice Shared position NFT ledger for all campaigns from this factory.
+    PositionRegistry public immutable registry;
 
     /// @dev All systems created for a given Id20 (order of creation).
     mapping(address id20 => address[] systems) private _systemsById20;
@@ -33,6 +37,7 @@ contract CampaignFactory {
     );
 
     constructor() {
+        registry = new PositionRegistry(address(this));
         implementation = address(new Campaign());
     }
 
@@ -82,7 +87,8 @@ contract CampaignFactory {
             revert ZeroAddress();
         }
 
-        Campaign(campaign).initialize(id20_, gauge_, maxRecipients_, msg.sender);
+        Campaign(campaign).initialize(id20_, gauge_, maxRecipients_, msg.sender, registry);
+        registry.registerSystem(campaign);
 
         isSystem[campaign] = true;
         _systemsById20[address(id20_)].push(campaign);
