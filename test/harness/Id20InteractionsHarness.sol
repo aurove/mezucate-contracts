@@ -22,10 +22,6 @@ contract Id20InteractionsHarness is Id20Interactions {
         return _gaugeClaimable();
     }
 
-    function gaugeAccountState() external view returns (IId20Gauge.AccountState memory) {
-        return _gaugeAccountState();
-    }
-
     function claimGaugeRewards() external returns (uint256) {
         return _claimGaugeRewards();
     }

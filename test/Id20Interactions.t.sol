@@ -59,9 +59,7 @@ contract Id20InteractionsTest is Test {
         gauge.fundClaimable(address(interactions), 30 ether);
 
         assertEq(interactions.gaugeClaimable(), 30 ether);
-        IId20Gauge.AccountState memory state = interactions.gaugeAccountState();
-        assertEq(state.claimableReward, 30 ether);
-        assertTrue(state.isActivated);
+        assertTrue(gauge.activatedOf(address(interactions)));
 
         uint256 claimed = interactions.claimGaugeRewards();
         assertEq(claimed, 30 ether);

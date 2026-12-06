@@ -171,7 +171,6 @@ contract CampaignTest is Test {
 
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 100 ether);
-        assertEq(campaign.epochYield(epoch), 100 ether);
         assertEq(campaign.shareOf(epoch, schoolA), 60 ether);
         assertEq(campaign.shareOf(epoch, schoolB), 40 ether);
         assertEq(campaign.principalOf(address(this)), 0);
@@ -331,7 +330,6 @@ contract CampaignTest is Test {
         uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
         assertEq(campaign.shareOf(epoch, schoolA), 10 ether);
-        assertEq(campaign.epochYield(epoch), 10 ether);
 
         _fundYield(7 ether);
         assertEq(campaign.unallocatedYield(), 7 ether);
@@ -339,7 +337,6 @@ contract CampaignTest is Test {
 
         // Prior shares are preserved; new surplus adds on top in the same epoch.
         assertEq(campaign.shareOf(epoch, schoolA), 17 ether);
-        assertEq(campaign.epochYield(epoch), 17 ether);
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 17 ether);
     }

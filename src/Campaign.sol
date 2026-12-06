@@ -34,9 +34,6 @@ contract Campaign is Vault, Id20Interactions {
     /// @notice True after successful `initialize` (also true on the implementation).
     bool public initialized;
 
-    /// @notice Total yield assigned to `epoch` via `allocateRewards`.
-    mapping(uint256 epoch => uint256) public epochYield;
-
     /// @notice Unclaimed yield share for `recipient` in `epoch`.
     mapping(uint256 epoch => mapping(address recipient => uint256)) public shareOf;
 
@@ -166,7 +163,6 @@ contract Campaign is Vault, Id20Interactions {
             if (share != 0) shareOf[epoch][first] += share;
         }
 
-        epochYield[epoch] += available;
         allocatedYield += available;
 
         emit RewardsAllocated(epoch, msg.sender, available, recipients_, amounts);

@@ -37,11 +37,6 @@ abstract contract Id20Interactions {
         return gauge.accountState(address(this)).claimableReward;
     }
 
-    /// @dev Full gauge account state for this contract.
-    function _gaugeAccountState() internal view returns (IId20Gauge.AccountState memory) {
-        return gauge.accountState(address(this));
-    }
-
     /// @dev Pull accrued gauge rewards into this contract; reverts if none claimable.
     function _claimGaugeRewards() internal returns (uint256 claimed) {
         if (_gaugeClaimable() == 0) revert NoGaugeRewards();
