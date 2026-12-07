@@ -170,13 +170,12 @@ contract CampaignTest is Test {
         amounts[0] = 0; // unused; index 0 gets remainder
         amounts[1] = 40 ether;
 
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, amounts);
 
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 100 ether);
-        assertEq(campaign.shareOf(epoch, schoolA), 60 ether);
-        assertEq(campaign.shareOf(epoch, schoolB), 40 ether);
+        assertEq(campaign.shareOf(schoolA), 60 ether);
+        assertEq(campaign.shareOf(schoolB), 40 ether);
     }
 
     function test_AllocateRewardsFirstRecipientGetsRemainder() public {
@@ -191,15 +190,14 @@ contract CampaignTest is Test {
         amounts[1] = 33;
         amounts[2] = 34;
 
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, amounts);
 
-        assertEq(campaign.shareOf(epoch, schoolC), 34);
-        assertEq(campaign.shareOf(epoch, schoolB), 33);
-        assertEq(campaign.shareOf(epoch, schoolA), 33);
+        assertEq(campaign.shareOf(schoolC), 34);
+        assertEq(campaign.shareOf(schoolB), 33);
+        assertEq(campaign.shareOf(schoolA), 33);
         assertEq(
-            campaign.shareOf(epoch, schoolA) + campaign.shareOf(epoch, schoolB)
-                + campaign.shareOf(epoch, schoolC),
+            campaign.shareOf(schoolA) + campaign.shareOf(schoolB)
+                + campaign.shareOf(schoolC),
             100
         );
     }
@@ -214,10 +212,9 @@ contract CampaignTest is Test {
         amounts[0] = 0; // unused; index 0 gets remainder
         amounts[1] = 40 ether;
 
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, amounts);
 
-        assertEq(campaign.shareOf(epoch, schoolA), 100 ether);
+        assertEq(campaign.shareOf(schoolA), 100 ether);
     }
 
     function test_AllocateRewardsRevertsOnEmptyYieldBadBallotAndZeroAddress() public {
@@ -263,11 +260,10 @@ contract CampaignTest is Test {
         amounts[0] = 0;
         amounts[1] = 25 ether;
 
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, amounts);
 
-        assertEq(campaign.shareOf(epoch, schoolB), 25 ether);
-        assertEq(campaign.shareOf(epoch, schoolA), 75 ether);
+        assertEq(campaign.shareOf(schoolB), 25 ether);
+        assertEq(campaign.shareOf(schoolA), 75 ether);
     }
 
     function test_ClaimAcrossEpochs() public {
@@ -283,20 +279,18 @@ contract CampaignTest is Test {
         uint256 epoch1 = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
-        assertEq(campaign.shareOf(epoch0, schoolA), 10 ether);
-        assertEq(campaign.shareOf(epoch1, schoolA), 15 ether);
+        assertEq(campaign.shareOf(schoolA), 25 ether);
 
         uint256[] memory epochs = new uint256[](2);
         epochs[0] = epoch0;
         epochs[1] = epoch1;
 
         vm.prank(schoolA);
-        uint256 paid = campaign.claim(epochs);
+        uint256 paid = campaign.claim();
 
         assertEq(paid, 25 ether);
         assertEq(token.balanceOf(schoolA), 25 ether);
-        assertEq(campaign.shareOf(epoch0, schoolA), 0);
-        assertEq(campaign.shareOf(epoch1, schoolA), 0);
+        assertEq(campaign.shareOf(schoolA), 0);
         assertEq(campaign.allocatedYield(), 0);
     }
 
@@ -304,25 +298,19 @@ contract CampaignTest is Test {
         _fundYield(5 ether);
         address[] memory recipients_ = new address[](1);
         recipients_[0] = schoolA;
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
-        uint256[] memory epochs = new uint256[](2);
-        epochs[0] = epoch;
-        epochs[1] = epoch + 1;
-
         vm.prank(schoolA);
-        uint256 paid = campaign.claim(epochs);
+        uint256 paid = campaign.claim();
         assertEq(paid, 5 ether);
 
         vm.expectRevert(Campaign.NothingToClaim.selector);
         vm.prank(schoolA);
-        campaign.claim(epochs);
+        campaign.claim();
 
-        uint256[] memory empty = new uint256[](0);
         vm.expectRevert(Campaign.NothingToClaim.selector);
         vm.prank(schoolB);
-        campaign.claim(empty);
+        campaign.claim();
     }
 
     function test_AllocateRewardsCanRunAgainAsSurplusArrives() public {
@@ -330,16 +318,15 @@ contract CampaignTest is Test {
         recipients_[0] = schoolA;
 
         _fundYield(10 ether);
-        uint256 epoch = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-        assertEq(campaign.shareOf(epoch, schoolA), 10 ether);
+        assertEq(campaign.shareOf(schoolA), 10 ether);
 
         _fundYield(7 ether);
         assertEq(campaign.unallocatedYield(), 7 ether);
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
         // Prior shares are preserved; new surplus adds on top in the same epoch.
-        assertEq(campaign.shareOf(epoch, schoolA), 17 ether);
+        assertEq(campaign.shareOf(schoolA), 17 ether);
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 17 ether);
     }
@@ -362,7 +349,7 @@ contract CampaignTest is Test {
         uint256[] memory epochs = new uint256[](1);
         epochs[0] = campaign.currentEpoch();
         vm.prank(schoolA);
-        campaign.claim(epochs);
+        campaign.claim();
         assertEq(token.balanceOf(schoolA), 20 ether);
     }
 
@@ -402,6 +389,6 @@ contract CampaignTest is Test {
         assertEq(campaign.totalPrincipal(), 100 ether);
         assertEq(other.totalPrincipal(), 10 ether);
         assertEq(campaign.unallocatedYield(), 0);
-        assertEq(other.shareOf(other.currentEpoch(), schoolA), 5 ether);
+        assertEq(other.shareOf(schoolA), 5 ether);
     }
 }

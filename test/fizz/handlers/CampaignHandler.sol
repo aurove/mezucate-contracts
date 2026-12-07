@@ -89,7 +89,7 @@ abstract contract CampaignHandler is Properties {
         uint256[] memory epochs = new uint256[](2);
         epochs[0] = epoch;
         epochs[1] = epochEntropy % 2 == 0 && epoch > 0 ? epoch - 1 : epoch;
-        if (campaign.shareOf(epochs[0], actor) == 0 && campaign.shareOf(epochs[1], actor) == 0) {
+        if (campaign.shareOf(actor) == 0 && campaign.shareOf(actor) == 0) {
             return;
         }
         campaign_claim(epochs);
@@ -294,7 +294,7 @@ abstract contract CampaignHandler is Properties {
 
     function campaign_claim(uint256[] memory epochs) public asActor {
         snapshotBefore();
-        uint256 total = campaign.claim(epochs);
+        uint256 total = campaign.claim();
         snapshotAfter();
 
         ghosts.claimedYield += total;
@@ -382,7 +382,7 @@ abstract contract CampaignHandler is Properties {
         uint256 ayBefore = campaign.allocatedYield();
         uint256 epoch = campaign.currentEpoch();
         // Prior unclaimed share in this epoch (claim pays priorShare + this allocation).
-        uint256 priorShare = campaign.shareOf(epoch, recipient);
+        uint256 priorShare = campaign.shareOf(recipient);
 
         address[] memory recipients_ = new address[](1);
         recipients_[0] = recipient;
@@ -399,10 +399,10 @@ abstract contract CampaignHandler is Properties {
         epochs[0] = epoch;
 
         uint256 paidSum;
-        uint256 share = campaign.shareOf(epoch, recipient);
+        uint256 share = campaign.shareOf(recipient);
         if (share > 0) {
             vm.prank(recipient);
-            uint256 paid = campaign.claim(epochs);
+            uint256 paid = campaign.claim();
             paidSum += paid;
             ghosts.claimedYield += paid;
             if (recipient == creator) {

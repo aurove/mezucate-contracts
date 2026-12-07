@@ -21,7 +21,7 @@ Source: `x-ray/x-ray.md`, `entry-points.md`, `invariants.md` @ `86b18c6` / later
 |-------|------|
 | Sponsor | deposit/withdraw; may transfer mPOS |
 | Creator | allocateRewards only (msg.sender == creator) |
-| Recipient | claim epoch shares |
+| Recipient | claim accumulated `shareOf` balance with `claim()` |
 | Anyone | create campaigns; claimGaugeRewards |
 
 ## Approvals / seed state for handlers
@@ -40,7 +40,7 @@ Source: `x-ray/x-ray.md`, `entry-points.md`, `invariants.md` @ `86b18c6` / later
 ## Candidate invariants (for Step 9)
 
 - I-1: totalPrincipal == Σ amountOf for vault positions
-- I-2: allocatedYield == Σ shareOf
+- I-2: allocatedYield == Σ recipient `shareOf` balances
 - X-1 / E-1: balance ≥ totalPrincipal + allocatedYield after withdraw
 - Donation/surplus: accruedYield from balanceOf includes donations
 - Creator-only allocateRewards

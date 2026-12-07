@@ -54,7 +54,7 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 `if (recipient == address(0)) revert ZeroAddress()` / `if (first == address(0)) revert ZeroAddress()` · `Campaign.sol:147,164` · Rejects zero-address recipients in allocation.
 
 #### G-16
-`if (length == 0) revert NothingToClaim()` / `if (total == 0) revert NothingToClaim()` · `Campaign.sol:180,190` · Claim requires a non-empty epoch list with at least one positive share.
+`if (total == 0) revert NothingToClaim()` · `Campaign.sol` · Claim requires a positive recipient balance.
 
 #### G-17
 `if (msg.sender != factory) revert OnlyFactory(msg.sender)` · `PositionRegistry.sol:46` · Only the deploying factory may register campaigns.
@@ -84,9 +84,9 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 
 `Conservation` · On-chain: **Yes**
 
-> `allocatedYield == Σ_epochs Σ_recipients shareOf[epoch][recipient]`.
+> `allocatedYield == Σ_recipients shareOf[recipient]`.
 
-**Derivation** — Δ-pair: `Campaign.sol:155-170` (`shareOf[epoch][…] += share` totaling `available`, then `allocatedYield += available`) ↔ `Campaign.sol:187-193` (zero shares totaling `total`, then `allocatedYield -= total`). No other write sites for either variable.
+**Derivation** — Δ-pair: `Campaign.allocateRewards` credits recipient balances totaling `available` and increases `allocatedYield` by that amount; `Campaign.claim` clears the caller’s balance and decreases `allocatedYield` by the same amount. No other write sites exist for either variable.
 
 **If violated** — Claims could over/under-drain reserved surplus relative to recorded shares.
 
@@ -144,7 +144,7 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 
 `Bound` · On-chain: **No**
 
-> For every epoch allocation, `Σ shareOf increments == unallocatedYield()` at call time (index 0 remainder pattern).
+> For every allocation, `Σ shareOf increments == unallocatedYield()` at call time (index 0 remainder pattern).
 
 **Derivation** — guard-lift attempt from allocation loop `Campaign.sol:144-170`: index `n-1..1` take `min(amounts[i], remaining)`, index 0 takes leftover. On-chain math holds inside one call, but `amounts[0]` is intentionally unused and duplicates accumulate — no global check that creator-intended split equals `amounts` vector. Property is local conservation (Yes for “all available distributed”) but the *stated ballot amounts* are not enforced as a global bound (No for “amounts[i] honored exactly when under-subscribed”).
 

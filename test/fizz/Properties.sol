@@ -45,20 +45,15 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         eq(sum, campaign.totalPrincipal(), "GL-02: TP != sum amountOf(vault==campaign)");
     }
 
-    /// @notice GL-03: allocatedYield == sum of shareOf over tracked epochs x actors
+    /// @notice GL-03: allocatedYield == sum of recipient shareOf balances
     function property_allocatedYieldEqualsSumShareOf() public {
-        knownEpochs.add(campaign.currentEpoch());
         uint256 sum;
-        uint256 nEpochs = knownEpochs.length();
-        for (uint256 e; e < nEpochs; e++) {
-            uint256 epoch = knownEpochs.at(e);
-            for (uint256 i; i < actors.length; i++) {
-                sum += campaign.shareOf(epoch, actors[i]);
-            }
+        for (uint256 i; i < actors.length; i++) {
+            sum += campaign.shareOf(actors[i]);
         }
         // Handlers remap ballots onto actors[]; any residual non-actor share would
         // make sum < AY. Equality is the expected harness invariant.
-        eq(sum, campaign.allocatedYield(), "GL-03: AY != sum shareOf(tracked epochs x actors)");
+        eq(sum, campaign.allocatedYield(), "GL-03: AY != sum of recipient shareOf balances");
     }
 
     /// @notice GL-04: under solvency, balance == TP + AY + unallocatedYield
@@ -425,15 +420,10 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
 
     /// @notice GL-34: if actor has positive share and AY covers it, claim is reserved
     function property_claimLiveness() public {
-        knownEpochs.add(campaign.currentEpoch());
         uint256 ay = campaign.allocatedYield();
         uint256 bal = token.balanceOf(address(campaign));
-        uint256 nEpochs = knownEpochs.length();
         for (uint256 i; i < actors.length; i++) {
-            uint256 actorShares;
-            for (uint256 e; e < nEpochs; e++) {
-                actorShares += campaign.shareOf(knownEpochs.at(e), actors[i]);
-            }
+            uint256 actorShares = campaign.shareOf(actors[i]);
             if (actorShares == 0) continue;
             // Reserved yield and custody must cover this actor's outstanding shares alone.
             gte(ay, actorShares, "GL-34: AY < actor shares");
@@ -541,7 +531,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             uint256 epoch = knownEpochs.at(e);
             for (uint256 i; i < actors.length; i++) {
                 eq(
-                    campaign.shareOf(epoch, actors[i]),
+                    campaign.shareOf(actors[i]),
                     0,
                     "GL-42: shareOf > 0 while AY == 0"
                 );
@@ -650,7 +640,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     /// @notice SP-07: Second claim of same epochs reverts; balance unchanged
     function property_claimIdempotent(uint256[] memory epochs) internal {
         uint256 balBefore = token.balanceOf(actor);
-        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Campaign.claim.selector, epochs));
+        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Campaign.claim.selector));
         t(!ok, "SP-07: second claim must revert NothingToClaim");
         eq(token.balanceOf(actor), balBefore, "SP-07: balance changed on second claim");
     }
@@ -671,7 +661,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         eq(stateAfter.totalPrincipal, stateBefore.totalPrincipal, "SP-09: totalPrincipal changed");
     }
 
-    /// @notice SP-10: Only currentEpoch shares change; prior shares never decrease
+    /// @notice SP-10: Allocations only increase recipient balances
     function property_allocateOnlyCurrentEpochAccumulates() internal {
         for (uint256 e = 1; e < MAX_SNAPSHOT_EPOCHS; e++) {
             if (stateBefore.shareEpochs[e] == stateBefore.currentEpoch) continue;
@@ -679,7 +669,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
                 gte(
                     stateAfter.shareOfActor[e][i],
                     stateBefore.shareOfActor[e][i],
-                    "SP-10: prior epoch share decreased"
+                    "SP-10: recipient share decreased"
                 );
             }
         }
@@ -687,7 +677,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             gte(
                 stateAfter.shareOfActor[0][i],
                 stateBefore.shareOfActor[0][i],
-                "SP-10: current epoch share decreased"
+                "SP-10: recipient share decreased"
             );
         }
     }
@@ -709,20 +699,17 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             eq(credits[0], availableBefore, "SP-11: single recipient must get all available");
         }
 
-        uint256 epoch = stateAfter.currentEpoch;
         for (uint256 a; a < actors.length && a < 3; a++) {
             uint256 expectedDelta;
             for (uint256 i; i < recipients.length; i++) {
                 if (recipients[i] == actors[a]) expectedDelta += credits[i];
             }
             uint256 beforeShare = stateBefore.shareOfActor[0][a];
-            if (stateBefore.currentEpoch == epoch) {
-                eq(
-                    campaign.shareOf(epoch, actors[a]),
-                    beforeShare + expectedDelta,
-                    "SP-11: actor share delta != expected credits"
-                );
-            }
+            eq(
+                campaign.shareOf(actors[a]),
+                beforeShare + expectedDelta,
+                "SP-11: actor share delta != expected credits"
+            );
         }
     }
 
@@ -763,7 +750,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             "SP-13: vault balance did not decrease by paid"
         );
         for (uint256 i; i < epochs.length; i++) {
-            eq(campaign.shareOf(epochs[i], actor), 0, "SP-13: listed shareOf not zeroed");
+            eq(campaign.shareOf(actor), 0, "SP-13: listed shareOf not zeroed");
         }
     }
 

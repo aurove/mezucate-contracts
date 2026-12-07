@@ -11,7 +11,7 @@ import {Vault} from "./interfaces/Vault.sol";
 /// @title Campaign
 /// @notice Campaign for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
 ///         gauge I/O goes through {Id20Interactions}; the campaign `creator` allocates
-///         accrued yield by absolute amounts into the current epoch for later claim.
+///         accrued yield by absolute amounts into recipient balances for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
 contract Campaign is Vault, Id20Interactions {
     /// @notice Weekly epoch length — matches Id20Gauge.
@@ -29,14 +29,14 @@ contract Campaign is Vault, Id20Interactions {
     /// @notice Max recipients per `allocateRewards` call (`1 ≤ length ≤ maxRecipients`).
     uint256 public maxRecipients;
 
-    /// @notice Yield reserved for recorded epoch shares that has not yet been claimed.
+    /// @notice Yield reserved for recipient balances that have not yet been claimed.
     uint256 public allocatedYield;
 
     /// @notice True after successful `initialize` (also true on the implementation).
     bool public initialized;
 
-    /// @notice Unclaimed yield share for `recipient` in `epoch`.
-    mapping(uint256 epoch => mapping(address recipient => uint256)) public shareOf;
+    /// @notice Unclaimed yield share for `recipient`, accumulated across allocations.
+    mapping(address recipient => uint256) public shareOf;
 
     error AlreadyInitialized();
     error NotClone();
@@ -49,14 +49,8 @@ contract Campaign is Vault, Id20Interactions {
         address indexed id20, address indexed gauge, address indexed creator, uint256 maxRecipients
     );
     event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 unallocatedYield);
-    event RewardsAllocated(
-        uint256 indexed epoch,
-        address indexed creator,
-        uint256 amount,
-        address[] recipients,
-        uint256[] amounts
-    );
-    event YieldClaimed(address indexed recipient, uint256 amount, uint256[] epochs);
+    event YieldAllocated(address indexed recipient, uint256 amount);
+    event YieldClaimed(address indexed recipient, uint256 amount);
 
     constructor() {
         _IMPLEMENTATION = address(this);
@@ -101,7 +95,7 @@ contract Campaign is Vault, Id20Interactions {
         return block.timestamp / EPOCH_DURATION;
     }
 
-    /// @notice Surplus not yet assigned to epoch shares.
+    /// @notice Surplus not yet assigned to recipient balances.
     function unallocatedYield() public view returns (uint256) {
         uint256 surplus = accruedYield();
         uint256 allocated = allocatedYield;
@@ -117,10 +111,10 @@ contract Campaign is Vault, Id20Interactions {
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());
     }
 
-    /// @notice Creator assigns all unallocated yield for the current epoch by amount.
-    /// @dev May be called multiple times per epoch as new surplus arrives;
-    ///      `unallocatedYield` excludes `allocatedYield`, so prior `shareOf` is not
-    ///      overwritten. Walks recipients backward from the last entry down to index 1,
+    /// @notice Creator assigns all unallocated yield to recipients by amount.
+    /// @dev May be called whenever new surplus arrives;
+    ///      `unallocatedYield` excludes `allocatedYield`, so prior shares are preserved.
+    ///      Walks recipients backward from the last entry down to index 1,
     ///      crediting `amounts[i]` capped by remaining available yield. Index 0 receives
     ///      whatever is left (`amounts[0]` is unused). Duplicate recipients are allowed
     ///      (shares accumulate). Does not depend on creator principal.
@@ -138,7 +132,6 @@ contract Campaign is Vault, Id20Interactions {
         uint256 available = unallocatedYield();
         if (available == 0) revert ZeroAmount();
 
-        uint256 epoch = currentEpoch();
         uint256 distributed;
 
         // Allocate from the end toward the 2nd recipient; first gets the remainder.
@@ -155,8 +148,9 @@ contract Campaign is Vault, Id20Interactions {
             if (share != 0) {
                 unchecked {
                     distributed += share;
-                    shareOf[epoch][recipient] += share;
+                    shareOf[recipient] += share;
                 }
+                emit YieldAllocated(recipient, share);
             }
         }
 
@@ -164,37 +158,28 @@ contract Campaign is Vault, Id20Interactions {
         if (first == address(0)) revert ZeroAddress();
         unchecked {
             uint256 share = available - distributed;
-            if (share != 0) shareOf[epoch][first] += share;
+            if (share != 0) {
+                shareOf[first] += share;
+                emit YieldAllocated(first, share);
+            }
         }
 
         allocatedYield += available;
-
-        emit RewardsAllocated(epoch, msg.sender, available, recipients_, amounts);
     }
 
-    /// @notice Claim the caller's recorded shares for each listed `epochs` entry.
-    /// @dev Zeros `shareOf` per epoch as it goes. Skips epochs with a zero share.
-    function claim(uint256[] calldata epochs) external nonReentrant returns (uint256 total) {
+    /// @notice Claim all yield currently allocated to the caller.
+    function claim() external nonReentrant returns (uint256 total) {
         address recipient = msg.sender;
-        uint256 length = epochs.length;
-        if (length == 0) revert NothingToClaim();
-
-        for (uint256 i; i < length; ++i) {
-            uint256 epoch = epochs[i];
-            uint256 share = shareOf[epoch][recipient];
-            if (share == 0) continue;
-
-            shareOf[epoch][recipient] = 0;
-            total += share;
-        }
+        total = shareOf[recipient];
         if (total == 0) revert NothingToClaim();
 
+        shareOf[recipient] = 0;
         unchecked {
             allocatedYield -= total;
         }
 
         _transferAsset(recipient, total);
-        emit YieldClaimed(recipient, total, epochs);
+        emit YieldClaimed(recipient, total);
     }
 
     /// @dev Keep allocated (unclaimed) yield reserved against principal withdrawals.

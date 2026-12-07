@@ -141,8 +141,8 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
 
         campaign.allocateRewards(recipients, amounts);
         uint256 epoch = campaign.currentEpoch();
-        assertEq(campaign.shareOf(epoch, schoolB), 7 ether);
-        assertEq(campaign.shareOf(epoch, schoolA), 13 ether); // remainder
+        assertEq(campaign.shareOf(schoolB), 7 ether);
+        assertEq(campaign.shareOf(schoolA), 13 ether); // remainder
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 20 ether);
 
@@ -160,12 +160,12 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         uint256[] memory epochs = new uint256[](1);
         epochs[0] = epoch;
         vm.prank(schoolA);
-        uint256 paidA = campaign.claim(epochs);
+        uint256 paidA = campaign.claim();
         assertEq(paidA, 13 ether);
         assertEq(id20.balanceOf(schoolA), 13 ether);
 
         vm.prank(schoolB);
-        uint256 paidB = campaign.claim(epochs);
+        uint256 paidB = campaign.claim();
         assertEq(paidB, 7 ether);
         assertEq(campaign.allocatedYield(), 0);
 
@@ -186,7 +186,7 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         zeroAmt[0] = 0;
         campaign.allocateRewards(one, zeroAmt);
         uint256 epoch2 = campaign.currentEpoch();
-        assertEq(campaign.shareOf(epoch2, schoolA), 5 ether);
+        assertEq(campaign.shareOf(schoolA), 5 ether);
 
         // Cross into a new weekly epoch (Campaign.currentEpoch = timestamp / 1 weeks).
         vm.warp((epoch2 + 1) * EPOCH + 1);
@@ -194,14 +194,11 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         campaign.allocateRewards(one, zeroAmt);
         uint256 epoch3 = campaign.currentEpoch();
         assertEq(epoch3, epoch2 + 1, "expected next epoch");
-        assertEq(campaign.shareOf(epoch3, schoolA), 3 ether);
+        assertEq(campaign.shareOf(schoolA), 8 ether);
 
-        uint256[] memory multi = new uint256[](2);
-        multi[0] = epoch2;
-        multi[1] = epoch3;
         uint256 schoolBefore = id20.balanceOf(schoolA);
         vm.prank(schoolA);
-        uint256 paidMulti = campaign.claim(multi);
+        uint256 paidMulti = campaign.claim();
         assertEq(paidMulti, 8 ether);
         assertEq(id20.balanceOf(schoolA), schoolBefore + 8 ether);
 

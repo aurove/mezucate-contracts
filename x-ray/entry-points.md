@@ -22,11 +22,11 @@
 
 ### Creator Allocation
 
-`[unallocatedYield > 0]` → `Campaign.allocateRewards(recipients, amounts)`  ◄── msg.sender == creator; may repeat per epoch as surplus arrives
+`[unallocatedYield > 0]` → `Campaign.allocateRewards(recipients, amounts)`  ◄── msg.sender == creator; may repeat whenever new surplus arrives
 
 ### Recipient Claim
 
-`[allocateRewards above]` → `Campaign.claim(epochs[])`  ◄── shareOf[epoch][msg.sender] > 0 for at least one listed epoch
+`[allocateRewards above]` → `Campaign.claim()`  ◄── shareOf[msg.sender] > 0; clears the recipient's full balance
 
 ---
 
@@ -98,10 +98,11 @@
 |--------|--------|
 | Visibility | external, nonReentrant |
 | Caller | Recipient with recorded shares |
-| Parameters | epochs (user-controlled) |
-| Call chain | `→ zero shareOf entries → allocatedYield -= → Vault._transferAsset` |
-| State modified | `shareOf[epoch][msg.sender]`, `allocatedYield` |
+| Parameters | none |
+| Call chain | `→ read and zero shareOf[msg.sender] → allocatedYield -= → Vault._transferAsset` |
+| State modified | `shareOf[msg.sender]`, `allocatedYield` |
 | Value flow | Id20: Campaign → recipient |
+| Event | `YieldClaimed(recipient, amount)` |
 | Reentrancy guard | yes |
 
 ---
@@ -117,8 +118,9 @@
 | Visibility | external, nonReentrant; `msg.sender == creator` |
 | Caller | Campaign creator (set at initialize; immutable) |
 | Parameters | recipients_ (user-controlled), amounts (user-controlled; `amounts[0]` unused) |
-| Call chain | `→ unallocatedYield → write shareOf[currentEpoch] → allocatedYield += available` |
+| Call chain | `→ unallocatedYield → credit recipient shareOf balances → allocatedYield += available` |
 | State modified | `shareOf`, `allocatedYield` |
+| Events | `YieldAllocated(recipient, amount)` once per nonzero share credit |
 | Value flow | None (accounting only) |
 | Reentrancy guard | yes |
 

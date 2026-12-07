@@ -6,9 +6,9 @@
 
 ## 1. Protocol Overview
 
-**What it does:** Factory-deployed EIP-1167 Campaign clones custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued gauge yield to recipients by absolute amounts per weekly epoch.
+**What it does:** Factory-deployed EIP-1167 Campaign clones custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued gauge yield to recipient balances by absolute amounts.
 
-- **Users**: Sponsors deposit/withdraw Id20; campaign creators allocate surplus; recipients claim epoch shares; anyone may pull gauge rewards into a vault
+- **Users**: Sponsors deposit/withdraw Id20; campaign creators allocate surplus; recipients claim accumulated balances; anyone may pull gauge rewards into a vault
 - **Core flow**: `create` → `deposit` → `claimGaugeRewards` → `allocateRewards` → `claim`
 - **Key mechanism**: Shared `PositionRegistry` (mPOS) as principal source of truth; Campaign overrides `_solvencyFloor` to `totalPrincipal + allocatedYield`
 - **Token model**: External Id20 ERC20 + Id20Gauge; mPOS ERC721 positions; no protocol governance token
@@ -26,7 +26,7 @@ For a visual overview of the protocol's architecture, see the [architecture diag
 
 ### How It Fits Together
 
-The core trick: each Campaign is an isolated Id20 vault whose withdrawable principal is NFT-gated, while surplus above `totalPrincipal` is creator-allocated into epoch `shareOf` balances that stay reserved via `_solvencyFloor`.
+The core trick: each Campaign is an isolated Id20 vault whose withdrawable principal is NFT-gated, while surplus above `totalPrincipal` is creator-allocated into recipient-keyed `shareOf` balances that stay reserved via `_solvencyFloor`.
 
 ### Create & Initialize
 
@@ -61,10 +61,11 @@ Anyone.claimGaugeRewards()
 Creator.allocateRewards(recipients, amounts)
 ├─ available = unallocatedYield()    ← accruedYield − allocatedYield
 ├─ indices n-1..1 get capped amounts[i]; index 0 gets remainder
+├─ emit YieldAllocated(recipient, amount) for each nonzero credit
 └─ allocatedYield += available
 
-Recipient.claim(epochs[])
-├─ sum + zero shareOf[epoch][msg.sender]
+Recipient.claim()
+├─ read + zero shareOf[msg.sender]
 ├─ allocatedYield -= total
 └─ id20.safeTransfer → recipient
 ```
@@ -87,7 +88,7 @@ Sponsor Id20 is custodied with NFT principal accounting and an external gauge ha
 |-------|-------------|-------------|
 | Sponsor | Untrusted | Deposit/withdraw own NFT principal; transfer mPOS freely |
 | Creator | Bounded (immutable allocator set at init; no transfer/renounce) | Instant `allocateRewards` over all unallocated surplus; not pausable |
-| Recipient | Untrusted | Claim recorded `shareOf` for listed epochs |
+| Recipient | Untrusted | Claim full recorded `shareOf` balance |
 | Factory caller | Untrusted | Permissionless `create` / `createDeterministic`; becomes that clone’s creator |
 | Registered Campaign | Bounded (`onlyCampaign` via factory registration) | Mint/reduce positions bound to self as vault |
 | Keeper / anyone | Untrusted | Permissionless `claimGaugeRewards` |
@@ -104,7 +105,7 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 
 ### Trust Boundaries
 
-- **Creator seat** — No timelock, pause, or rotation; `Campaign.sol:131` gates allocation only. Worst instant action: assign 100% of unallocated surplus to self each epoch.
+- **Creator seat** — No timelock, pause, or rotation; `Campaign.sol` gates allocation only. Worst instant action: assign 100% of unallocated surplus to self whenever allocation is called.
 
 - **Factory → registry** — Immutable `factory` on `PositionRegistry`; `registerCampaign` is one-shot. Compromised factory key (if any were privileged — it is not; create is permissionless) is N/A; blast radius is new clones only.
 
@@ -114,7 +115,7 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 
 ### Key Attack Surfaces
 
-- **Creator allocation remainder semantics** &nbsp;&#91;[I-7](invariants.md#i-7), [I-2](invariants.md#i-2)&#93; — `allocateRewards` (`Campaign.sol:144-170`) ignores `amounts[0]`, caps later indices, allows duplicates; worth tracing off-chain vs on-chain share outcomes under partial fills and multi-call epochs.
+- **Creator allocation remainder semantics** &nbsp;&#91;[I-7](invariants.md#i-7), [I-2](invariants.md#i-2)&#93; — `allocateRewards` ignores `amounts[0]`, caps later indices, allows duplicates, and emits one `YieldAllocated` event per nonzero credit; off-chain accounting should aggregate duplicate recipients across calls.
 
 - **Balance-based surplus vs reserved yield** &nbsp;&#91;[I-8](invariants.md#i-8), [E-2](invariants.md#e-2), [X-1](invariants.md#x-1)&#93; — `accruedYield` / `unallocatedYield` read `balanceOf` (`Vault.sol:46-52`, `Campaign.sol:105-111`); worth confirming donation and gauge-claim paths stay solvent against `_solvencyFloor`.
 

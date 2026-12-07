@@ -1,6 +1,6 @@
 # mezucate-contracts
 
-Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign clones that custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued Id20Gauge yield to recipients by absolute amounts per weekly epoch.
+Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign clones that custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued Id20Gauge yield to recipient balances by absolute amounts.
 
 ## Architecture
 
@@ -15,18 +15,18 @@ CampaignFactory
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
 - **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim
-- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + multi-epoch claim
+- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims
 - **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
 - Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this campaign's gauge accrual into the vault
 - Yield flow:
-  - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** for the current epoch (may repeat as new surplus arrives)
-  - `unallocatedYield` excludes `allocatedYield`, so prior `shareOf` is not overwritten
+  - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** to recipient balances (may repeat as new surplus arrives)
+  - `shareOf(recipient)` accumulates across allocations and is independent of epoch
   - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
   - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
-  - recipients `claim(epochs[])` to pull their recorded `shareOf` across one or more epochs
+  - each nonzero credit emits `YieldAllocated(recipient, amount)`; recipients call `claim()` to pull their full recorded `shareOf`, emitting `YieldClaimed(recipient, amount)`
 
 ## Develop
 

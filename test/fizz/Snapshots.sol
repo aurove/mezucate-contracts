@@ -94,7 +94,7 @@ abstract contract Snapshots is Base {
             state.shareEpochs[e] = ep;
             for (uint256 i; i < 3; i++) {
                 if (i < nActors) {
-                    state.shareOfActor[e][i] = campaign.shareOf(ep, actors[i]);
+                    state.shareOfActor[e][i] = campaign.shareOf(actors[i]);
                 } else {
                     state.shareOfActor[e][i] = 0;
                 }
