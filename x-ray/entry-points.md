@@ -26,7 +26,7 @@
 
 ### Recipient Claim
 
-`[allocateRewards above]` → `Campaign.claim()`  ◄── shareOf[msg.sender] > 0; clears the recipient's full balance
+`[allocateRewards above]` → `Campaign.claim(recipient)`  ◄── permissionless; shareOf[recipient] > 0; pays and clears that recipient's full balance
 
 ---
 
@@ -92,16 +92,16 @@
 | Value flow | Id20 rewards: gauge → Campaign |
 | Reentrancy guard | yes |
 
-### `Campaign.claim()`
+### `Campaign.claim(address recipient)`
 
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external, nonReentrant |
-| Caller | Recipient with recorded shares |
-| Parameters | none |
-| Call chain | `→ read and zero shareOf[msg.sender] → allocatedYield -= → Vault._transferAsset` |
-| State modified | `shareOf[msg.sender]`, `allocatedYield` |
-| Value flow | Id20: Campaign → recipient |
+| Caller | Anyone (permissionless settle) |
+| Parameters | `recipient` — address whose `shareOf` is paid out |
+| Call chain | `→ read and zero shareOf[recipient] → allocatedYield -= → Vault._transferAsset(recipient)` |
+| State modified | `shareOf[recipient]`, `allocatedYield` |
+| Value flow | Id20: Campaign → recipient (never the caller) |
 | Event | `YieldClaimed(recipient, amount)` |
 | Reentrancy guard | yes |
 

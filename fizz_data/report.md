@@ -1,6 +1,6 @@
 # Fuzzing Suite Report
 
-> Historical snapshot: this report predates the recipient-keyed `shareOf` balances and `claim()` API. Its epoch-based coverage notes and recorded runs need a fresh fuzz run before being treated as current.
+> Historical snapshot: this report predates permissionless `claim(address recipient)`. Recorded runs need a fresh fuzz campaign before being treated as current.
 
 ## Suite Overview
 - **Project**: Mezucate (Campaign sponsor vaults — shared mPOS PositionRegistry, amount-based allocateRewards, gauge claims)

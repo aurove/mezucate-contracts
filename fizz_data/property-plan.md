@@ -45,7 +45,7 @@
 | GL-31 | property_noReinitialize | Re-init of clone or implementation reverts `AlreadyInitialized`/`NotClone` | VALID_STATE | SHOULD-HOLD | G-8/G-9; I-4/I-5 latches | HIGH | ADV-16 |
 | GL-32 | property_unallocatedDoesNotBlockWithdraw | Unallocated surplus is not part of `_solvencyFloor`; covered principal still withdrawable | HIGH_LEVEL | SHOULD-HOLD | Floor is `TP + allocatedYield` only; unallocated excluded | HIGH | ADV-33 |
 | GL-33 | property_sponsorFullWithdrawLiveness | When `balance >= TP + AY`, full principal withdraw of owned positions must not revert | HIGH_LEVEL | SHOULD-HOLD | E-1 / X-1 happy path of Vault.withdraw under covered floor | HIGH | ADV-01 |
-| GL-34 | property_claimLiveness | When recipient share > 0 and balance/AY cover it, `claim()` must not revert | HIGH_LEVEL | SHOULD-HOLD | Claim zeros then transfers; E-1 converse for reserved yield | HIGH | ADV-02 |
+| GL-34 | property_claimLiveness | When recipient share > 0 and balance/AY cover it, `claim(recipient)` must not revert | HIGH_LEVEL | SHOULD-HOLD | Claim zeros then transfers; E-1 converse for reserved yield | HIGH | ADV-02 |
 | GL-35 | property_claimGaugeRewardsLiveness | When gauge `claimableReward > 0`, `claimGaugeRewards` must not revert | HIGH_LEVEL | EXPLORATORY | — | HIGH | ADV-03 |
 | GL-36 | property_allocateLiveness | Valid creator ballot with `unallocatedYield > 0` must not unexpectedly revert | HIGH_LEVEL | EXPLORATORY | — | HIGH | ADV-04 |
 | GL-37 | property_noFreeProfit | Actor held tokens + principal ≤ initial + external mints + allocatedTo − donatedBy | HIGH_LEVEL | EXPLORATORY | — | HIGH | ADV-05 |
@@ -70,11 +70,11 @@
 | SP-07 | property_claimIdempotent | Second claim reverts `NothingToClaim`; balance unchanged | STATE_TRANSITION | SHOULD-HOLD | shareOf zeroed before transfer; G-16 | `campaign_claim` | HIGH | RT-07, ADV-09 |
 | SP-08 | property_allocateConsumesAllUnallocated | Post-allocate: `unallocatedYield == 0` and `AY += prior unallocated` | STATE_TRANSITION | SHOULD-HOLD | `allocatedYield += available` with credits totaling available; NatSpec | `campaign_allocateRewards` | HIGH | CON-09, ST-11, SPEC-10, RD-04, VS-03 |
 | SP-09 | property_allocateLeavesCustodyUnchanged | Post-allocate: Id20 balance and `totalPrincipal` unchanged | STATE_TRANSITION | SHOULD-HOLD | allocate writes only shareOf/AY; no ERC20 transfer | `campaign_allocateRewards` | HIGH | ST-12 |
-| SP-10 | property_allocateOnlyCurrentEpochAccumulates | Credits accumulate in recipient balances regardless of epoch and never decrease before claim | STATE_TRANSITION | SHOULD-HOLD | Recipient-keyed `+=` | `campaign_allocateRewards` | MEDIUM | ST-13, SPEC-09, ADV-29 |
+| SP-10 | property_allocateOnlyAccumulatesShares | Credits accumulate in recipient balances and never decrease before claim | STATE_TRANSITION | SHOULD-HOLD | Recipient-keyed `+=` | `campaign_allocateRewards` | MEDIUM | ST-13, SPEC-09, ADV-29 |
 | SP-11 | property_allocateIndex0Remainder | Index 0 receives leftover; `amounts[0]` unused; single-recipient gets all available | STATE_TRANSITION | SHOULD-HOLD | Reverse loop i≠0 then remainder to recipients[0]; NatSpec | `campaign_allocateRewards` | HIGH | ST-14, ADV-32, RD-09 |
 | SP-12 | property_allocateCannotAmplify | Sum of new share credits == available; duplicates cannot exceed surplus | STATE_TRANSITION | SHOULD-HOLD | Caps + remainder; `allocatedYield += available`; I-7 local conservation | `campaign_allocateRewards` | HIGH | RD-03, ADV-30 |
-| SP-13 | property_claimConservation | `AY -= total`; claimant balance += total; vault balance −= total; claimant `shareOf` cleared | STATE_TRANSITION | SHOULD-HOLD | Balance zeroed then `_transferAsset`; I-2 Δ-pair | `campaign_claim` | HIGH | CON-10, ST-15, ST-16, SPEC-07, RD-05, RT-05 |
-| SP-14 | property_cannotClaimOthersShares | Claim never reduces other actors’ shareOf; pays only msg.sender shares | STATE_TRANSITION | SHOULD-HOLD | `recipient = msg.sender`; only reads/writes that key | `campaign_claim` | HIGH | ST-17, ADV-10 |
+| SP-13 | property_claimConservation | `AY -= total`; recipient balance += total; vault −= total; recipient `shareOf` cleared; third-party caller unpaid | STATE_TRANSITION | SHOULD-HOLD | Balance zeroed then `_transferAsset(recipient)`; I-2 Δ-pair | `campaign_claim` | HIGH | CON-10, ST-15, ST-16, SPEC-07, RD-05, RT-05 |
+| SP-14 | property_cannotClaimOthersShares | Claim only clears named recipient; pays recipient never caller | STATE_TRANSITION | SHOULD-HOLD | permissionless `claim(recipient)`; funds to recipient only | `campaign_claim` | HIGH | ST-17, ADV-10 |
 | SP-15 | property_depositConservation | `TP += amount`; `amountOf(newId) == amount`; vaultOf == campaign; balance += amount | STATE_TRANSITION | SHOULD-HOLD | Vault.deposit transfer+mint+TP+= | `campaign_deposit` | HIGH | CON-11, ST-01, ST-03 |
 | SP-16 | property_depositLeavesAllocatedUnchanged | Post-deposit: `allocatedYield` unchanged | STATE_TRANSITION | SHOULD-HOLD | Deposit does not write AY; only allocate/claim do | `campaign_deposit` | HIGH | ST-02 |
 | SP-17 | property_depositCreditsCaller | New mPOS ownerOf == msg.sender (no separate receiver) | STATE_TRANSITION | SHOULD-HOLD | `registry.mint(sponsor, amount)` with sponsor = msg.sender | `campaign_deposit` | MEDIUM | SPEC-06 |
@@ -136,7 +136,7 @@
 | campaignsCount | uint256 | `factory.campaignsCount(token)` | GL-18, SP-27 |
 | initialized | bool | `campaign.initialized()` | GL-15 |
 | maxRecipients | uint256 | `campaign.maxRecipients()` | GL-23, GL-24 |
-| currentEpoch | uint256 | `campaign.currentEpoch()`; independent of share accounting | SP-10–11 |
+| shareOfActor | uint256[3] | tracked actor `shareOf` balances in snapshots | SP-10–14 |
 | positionAmount | uint256 | `registry.amountOf(tokenId)` | SP-18, SP-25 |
 | positionVault | address | `registry.vaultOf(tokenId)` | SP-25 |
 | positionOwner | address | `registry.ownerOf(tokenId)` | SP-25–26 |

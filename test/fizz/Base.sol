@@ -51,7 +51,6 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
     /// @dev Prior ghost counters for monotonicity (GL-41).
     Ghosts internal lastGhosts;
 
-    EnumerableSet.UintSet internal knownEpochs;
     EnumerableSet.AddressSet internal knownCampaigns;
 
     mapping(address => uint256) internal initialToken;

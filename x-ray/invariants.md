@@ -86,7 +86,7 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 
 > `allocatedYield == Σ_recipients shareOf[recipient]`.
 
-**Derivation** — Δ-pair: `Campaign.allocateRewards` credits recipient balances totaling `available` and increases `allocatedYield` by that amount; `Campaign.claim` clears the caller’s balance and decreases `allocatedYield` by the same amount. No other write sites exist for either variable.
+**Derivation** — Δ-pair: `Campaign.allocateRewards` credits recipient balances totaling `available` and increases `allocatedYield` by that amount; permissionless `Campaign.claim(recipient)` clears that recipient’s balance and decreases `allocatedYield` by the same amount. No other write sites exist for either variable.
 
 **If violated** — Claims could over/under-drain reserved surplus relative to recorded shares.
 

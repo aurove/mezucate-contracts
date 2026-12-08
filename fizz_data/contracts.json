@@ -28,9 +28,9 @@
         "name": "claim",
         "inputs": [
           {
-            "name": "epochs",
-            "type": "array",
-            "internalType": "uint256[]"
+            "name": "recipient",
+            "type": "address",
+            "internalType": "address"
           }
         ],
         "stateMutability": "nonpayable"

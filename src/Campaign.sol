@@ -14,9 +14,6 @@ import {Vault} from "./interfaces/Vault.sol";
 ///         accrued yield by absolute amounts into recipient balances for later claim.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
 contract Campaign is Vault, Id20Interactions {
-    /// @notice Weekly epoch length — matches Id20Gauge.
-    uint256 public constant EPOCH_DURATION = 1 weeks;
-
     /// @notice Hard cap on `maxRecipients` (gas bound for allocation loops).
     uint256 public constant MAX_RECIPIENTS_CAP = 64;
 
@@ -88,11 +85,6 @@ contract Campaign is Vault, Id20Interactions {
         _activateGauge();
 
         emit Initialized(address(id20_), address(gauge_), creator_, maxRecipients_);
-    }
-
-    /// @notice Current weekly epoch (`block.timestamp / 1 weeks`).
-    function currentEpoch() public view returns (uint256) {
-        return block.timestamp / EPOCH_DURATION;
     }
 
     /// @notice Surplus not yet assigned to recipient balances.
@@ -167,9 +159,9 @@ contract Campaign is Vault, Id20Interactions {
         allocatedYield += available;
     }
 
-    /// @notice Claim all yield currently allocated to the caller.
-    function claim() external nonReentrant returns (uint256 total) {
-        address recipient = msg.sender;
+    /// @notice Permissionless claim of all yield currently allocated to `recipient`.
+    /// @dev Anyone may call; Id20 is always transferred to `recipient` (never to the caller).
+    function claim(address recipient) external nonReentrant returns (uint256 total) {
         total = shareOf[recipient];
         if (total == 0) revert NothingToClaim();
 

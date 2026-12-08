@@ -5,7 +5,6 @@ import {Base} from "./Base.sol";
 
 /// @notice Used to take snapshots of the state before and after a function call
 abstract contract Snapshots is Base {
-    uint256 internal constant MAX_SNAPSHOT_EPOCHS = 3;
     uint256 internal constant MAX_SNAPSHOT_CAMPAIGNS = 8;
 
     struct State {
@@ -19,14 +18,12 @@ abstract contract Snapshots is Base {
         uint256 campaignsCount;
         bool initialized;
         uint256 maxRecipients;
-        uint256 currentEpoch;
         uint256 positionAmount;
         address positionVault;
         address positionOwner;
         bool positionExists;
-        // shareOf for actors[0..2] × up to MAX_SNAPSHOT_EPOCHS recent epochs
-        uint256[MAX_SNAPSHOT_EPOCHS] shareEpochs;
-        uint256[MAX_SNAPSHOT_EPOCHS][3] shareOfActor;
+        // shareOf for actors[0..2]
+        uint256[3] shareOfActor;
         uint256 ghostDeposited;
         uint256 ghostWithdrawn;
         uint256 ghostClaimedYield;
@@ -65,7 +62,6 @@ abstract contract Snapshots is Base {
         state.campaignsCount = factory.campaignsCount(address(token));
         state.initialized = campaign.initialized();
         state.maxRecipients = campaign.maxRecipients();
-        state.currentEpoch = campaign.currentEpoch();
 
         if (snapshotTokenId != 0) {
             (bool ok,) =
@@ -87,17 +83,12 @@ abstract contract Snapshots is Base {
             state.positionOwner = address(0);
         }
 
-        uint256 epoch = state.currentEpoch;
         uint256 nActors = actors.length < 3 ? actors.length : 3;
-        for (uint256 e; e < MAX_SNAPSHOT_EPOCHS; e++) {
-            uint256 ep = epoch >= e ? epoch - e : epoch;
-            state.shareEpochs[e] = ep;
-            for (uint256 i; i < 3; i++) {
-                if (i < nActors) {
-                    state.shareOfActor[e][i] = campaign.shareOf(actors[i]);
-                } else {
-                    state.shareOfActor[e][i] = 0;
-                }
+        for (uint256 i; i < 3; i++) {
+            if (i < nActors) {
+                state.shareOfActor[i] = campaign.shareOf(actors[i]);
+            } else {
+                state.shareOfActor[i] = 0;
             }
         }
 

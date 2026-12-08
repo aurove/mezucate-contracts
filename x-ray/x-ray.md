@@ -8,8 +8,8 @@
 
 **What it does:** Factory-deployed EIP-1167 Campaign clones custody Id20 principal as transferable position NFTs and let a fixed creator allocate accrued gauge yield to recipient balances by absolute amounts.
 
-- **Users**: Sponsors deposit/withdraw Id20; campaign creators allocate surplus; recipients claim accumulated balances; anyone may pull gauge rewards into a vault
-- **Core flow**: `create` → `deposit` → `claimGaugeRewards` → `allocateRewards` → `claim`
+- **Users**: Sponsors deposit/withdraw Id20; campaign creators allocate surplus; anyone may settle recipient balances via `claim(recipient)` or pull gauge rewards into a vault
+- **Core flow**: `create` → `deposit` → `claimGaugeRewards` → `allocateRewards` → `claim(recipient)`
 - **Key mechanism**: Shared `PositionRegistry` (mPOS) as principal source of truth; Campaign overrides `_solvencyFloor` to `totalPrincipal + allocatedYield`
 - **Token model**: External Id20 ERC20 + Id20Gauge; mPOS ERC721 positions; no protocol governance token
 - **Admin model**: No Ownable/pause/timelock; immutable `creator` per clone; factory-gated registry registration
@@ -64,10 +64,10 @@ Creator.allocateRewards(recipients, amounts)
 ├─ emit YieldAllocated(recipient, amount) for each nonzero credit
 └─ allocatedYield += available
 
-Recipient.claim()
-├─ read + zero shareOf[msg.sender]
+Anyone.claim(recipient)
+├─ read + zero shareOf[recipient]
 ├─ allocatedYield -= total
-└─ id20.safeTransfer → recipient
+└─ id20.safeTransfer → recipient (never the caller)
 ```
 
 ---

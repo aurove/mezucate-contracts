@@ -14,9 +14,9 @@ import {Vault} from "../src/interfaces/Vault.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
 
-/// @dev Campaign-specific behavior: factory/init wiring, creator allocation, epoch claims,
-///      and solvency that reserves allocatedYield. Vault and Id20Interactions have their
-///      own unit suites.
+/// @dev Campaign-specific behavior: factory/init wiring, creator allocation, permissionless
+///      recipient claims, and solvency that reserves allocatedYield. Vault and Id20Interactions
+///      have their own unit suites.
 contract CampaignTest is Test {
     uint256 internal constant MAX_RECIPIENTS = 3;
 
@@ -266,27 +266,21 @@ contract CampaignTest is Test {
         assertEq(campaign.shareOf(schoolA), 75 ether);
     }
 
-    function test_ClaimAcrossEpochs() public {
+    function test_ClaimAccumulatesAcrossAllocations() public {
         address[] memory recipients_ = new address[](1);
         recipients_[0] = schoolA;
 
         _fundYield(10 ether);
-        uint256 epoch0 = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
-        vm.warp((epoch0 + 1) * 1 weeks);
+        vm.warp(block.timestamp + 1 weeks);
         _fundYield(15 ether);
-        uint256 epoch1 = campaign.currentEpoch();
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
         assertEq(campaign.shareOf(schoolA), 25 ether);
 
-        uint256[] memory epochs = new uint256[](2);
-        epochs[0] = epoch0;
-        epochs[1] = epoch1;
-
         vm.prank(schoolA);
-        uint256 paid = campaign.claim();
+        uint256 paid = campaign.claim(schoolA);
 
         assertEq(paid, 25 ether);
         assertEq(token.balanceOf(schoolA), 25 ether);
@@ -301,16 +295,35 @@ contract CampaignTest is Test {
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
         vm.prank(schoolA);
-        uint256 paid = campaign.claim();
+        uint256 paid = campaign.claim(schoolA);
         assertEq(paid, 5 ether);
 
         vm.expectRevert(Campaign.NothingToClaim.selector);
         vm.prank(schoolA);
-        campaign.claim();
+        campaign.claim(schoolA);
 
         vm.expectRevert(Campaign.NothingToClaim.selector);
         vm.prank(schoolB);
-        campaign.claim();
+        campaign.claim(schoolB);
+    }
+
+    function test_ClaimPermissionlessPaysRecipientNotCaller() public {
+        _fundYield(9 ether);
+        address[] memory recipients_ = new address[](1);
+        recipients_[0] = schoolA;
+        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
+
+        uint256 bobBefore = token.balanceOf(bob);
+        uint256 schoolBefore = token.balanceOf(schoolA);
+
+        vm.prank(bob);
+        uint256 paid = campaign.claim(schoolA);
+
+        assertEq(paid, 9 ether);
+        assertEq(token.balanceOf(schoolA), schoolBefore + 9 ether);
+        assertEq(token.balanceOf(bob), bobBefore);
+        assertEq(campaign.shareOf(schoolA), 0);
+        assertEq(campaign.allocatedYield(), 0);
     }
 
     function test_AllocateRewardsCanRunAgainAsSurplusArrives() public {
@@ -325,7 +338,7 @@ contract CampaignTest is Test {
         assertEq(campaign.unallocatedYield(), 7 ether);
         campaign.allocateRewards(recipients_, _oneRecipientAmounts());
 
-        // Prior shares are preserved; new surplus adds on top in the same epoch.
+        // Prior shares are preserved; new surplus adds on top.
         assertEq(campaign.shareOf(schoolA), 17 ether);
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 17 ether);
@@ -346,10 +359,9 @@ contract CampaignTest is Test {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(token.balanceOf(address(campaign)), 20 ether);
 
-        uint256[] memory epochs = new uint256[](1);
-        epochs[0] = campaign.currentEpoch();
-        vm.prank(schoolA);
-        campaign.claim();
+        // Third party can settle schoolA's claim.
+        vm.prank(bob);
+        campaign.claim(schoolA);
         assertEq(token.balanceOf(schoolA), 20 ether);
     }
 

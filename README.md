@@ -26,7 +26,7 @@ CampaignFactory
   - `shareOf(recipient)` accumulates across allocations and is independent of epoch
   - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
   - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
-  - each nonzero credit emits `YieldAllocated(recipient, amount)`; recipients call `claim()` to pull their full recorded `shareOf`, emitting `YieldClaimed(recipient, amount)`
+  - each nonzero credit emits `YieldAllocated(recipient, amount)`; anyone may call permissionless `claim(recipient)` to pull that address’s full recorded `shareOf` (Id20 always paid to `recipient`), emitting `YieldClaimed(recipient, amount)`
 
 ## Develop
 

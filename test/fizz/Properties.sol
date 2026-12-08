@@ -522,20 +522,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         lastGhosts.gaugeClaimed = ghosts.gaugeClaimed;
     }
 
-    /// @notice GL-42: if allocatedYield == 0, all tracked actorxepoch shareOf == 0
+    /// @notice GL-42: if allocatedYield == 0, all tracked actor shareOf == 0
     function property_allocatedZeroImpliesNoTrackedShares() public {
         if (campaign.allocatedYield() != 0) return;
-        knownEpochs.add(campaign.currentEpoch());
-        uint256 nEpochs = knownEpochs.length();
-        for (uint256 e; e < nEpochs; e++) {
-            uint256 epoch = knownEpochs.at(e);
-            for (uint256 i; i < actors.length; i++) {
-                eq(
-                    campaign.shareOf(actors[i]),
-                    0,
-                    "GL-42: shareOf > 0 while AY == 0"
-                );
-            }
+        for (uint256 i; i < actors.length; i++) {
+            eq(campaign.shareOf(actors[i]), 0, "GL-42: shareOf > 0 while AY == 0");
         }
     }
 
@@ -637,12 +628,14 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         lte(balAfter, balBefore, "SP-06: principal round-trip skimmed yield");
     }
 
-    /// @notice SP-07: Second claim of same epochs reverts; balance unchanged
-    function property_claimIdempotent(uint256[] memory epochs) internal {
-        uint256 balBefore = token.balanceOf(actor);
-        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Campaign.claim.selector));
+    /// @notice SP-07: Second claim for the same recipient reverts; balances unchanged
+    function property_claimIdempotent(address recipient) internal {
+        uint256 callerBefore = token.balanceOf(actor);
+        uint256 recipBefore = token.balanceOf(recipient);
+        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Campaign.claim.selector, recipient));
         t(!ok, "SP-07: second claim must revert NothingToClaim");
-        eq(token.balanceOf(actor), balBefore, "SP-07: balance changed on second claim");
+        eq(token.balanceOf(actor), callerBefore, "SP-07: caller balance changed on second claim");
+        eq(token.balanceOf(recipient), recipBefore, "SP-07: recipient balance changed on second claim");
     }
 
     /// @notice SP-08: Post-allocate unallocatedYield == 0 and AY += prior unallocated
@@ -662,21 +655,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     }
 
     /// @notice SP-10: Allocations only increase recipient balances
-    function property_allocateOnlyCurrentEpochAccumulates() internal {
-        for (uint256 e = 1; e < MAX_SNAPSHOT_EPOCHS; e++) {
-            if (stateBefore.shareEpochs[e] == stateBefore.currentEpoch) continue;
-            for (uint256 i; i < 3; i++) {
-                gte(
-                    stateAfter.shareOfActor[e][i],
-                    stateBefore.shareOfActor[e][i],
-                    "SP-10: recipient share decreased"
-                );
-            }
-        }
+    function property_allocateOnlyAccumulatesShares() internal {
         for (uint256 i; i < 3; i++) {
             gte(
-                stateAfter.shareOfActor[0][i],
-                stateBefore.shareOfActor[0][i],
+                stateAfter.shareOfActor[i],
+                stateBefore.shareOfActor[i],
                 "SP-10: recipient share decreased"
             );
         }
@@ -704,7 +687,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             for (uint256 i; i < recipients.length; i++) {
                 if (recipients[i] == actors[a]) expectedDelta += credits[i];
             }
-            uint256 beforeShare = stateBefore.shareOfActor[0][a];
+            uint256 beforeShare = stateBefore.shareOfActor[a];
             eq(
                 campaign.shareOf(actors[a]),
                 beforeShare + expectedDelta,
@@ -732,39 +715,48 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         );
     }
 
-    /// @notice SP-13: Claim conservation of AY, claimant balance, vault balance, and zeroed shares
-    function property_claimConservation(uint256 paid, uint256[] memory epochs) internal {
+    /// @notice SP-13: Claim conservation of AY, recipient balance, vault balance, and zeroed share
+    function property_claimConservation(uint256 paid, address recipient, uint256 recipientBalBefore)
+        internal
+    {
         eq(
             stateBefore.allocatedYield - stateAfter.allocatedYield,
             paid,
             "SP-13: AY did not decrease by paid"
         );
         eq(
-            stateAfter.actorTokenBalance - stateBefore.actorTokenBalance,
+            token.balanceOf(recipient) - recipientBalBefore,
             paid,
-            "SP-13: claimant balance did not increase by paid"
+            "SP-13: recipient balance did not increase by paid"
         );
         eq(
             stateBefore.campaignBalance - stateAfter.campaignBalance,
             paid,
             "SP-13: vault balance did not decrease by paid"
         );
-        for (uint256 i; i < epochs.length; i++) {
-            eq(campaign.shareOf(actor), 0, "SP-13: listed shareOf not zeroed");
+        eq(campaign.shareOf(recipient), 0, "SP-13: recipient shareOf not zeroed");
+        // Caller is unpaid unless they are the recipient.
+        if (actor != recipient) {
+            eq(
+                stateAfter.actorTokenBalance,
+                stateBefore.actorTokenBalance,
+                "SP-13: caller balance changed on third-party claim"
+            );
         }
     }
 
-    /// @notice SP-14: Claim never reduces other actors' shareOf
-    function property_cannotClaimOthersShares() internal {
-        for (uint256 e; e < MAX_SNAPSHOT_EPOCHS; e++) {
-            for (uint256 i; i < 3; i++) {
-                if (i < actors.length && actors[i] == actor) continue;
-                eq(
-                    stateAfter.shareOfActor[e][i],
-                    stateBefore.shareOfActor[e][i],
-                    "SP-14: other actor share changed"
-                );
+    /// @notice SP-14: Claim only clears the named recipient; other actors' shareOf unchanged
+    function property_cannotClaimOthersShares(address recipient) internal {
+        for (uint256 i; i < 3; i++) {
+            if (i < actors.length && actors[i] == recipient) {
+                eq(stateAfter.shareOfActor[i], 0, "SP-14: recipient share not cleared");
+                continue;
             }
+            eq(
+                stateAfter.shareOfActor[i],
+                stateBefore.shareOfActor[i],
+                "SP-14: other actor share changed"
+            );
         }
     }
 
@@ -848,14 +840,12 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
 
     /// @notice SP-22: Harvest does not mutate tracked shareOf
     function property_claimGaugeLeavesShareOfUnchanged() internal {
-        for (uint256 e; e < MAX_SNAPSHOT_EPOCHS; e++) {
-            for (uint256 i; i < 3; i++) {
-                eq(
-                    stateAfter.shareOfActor[e][i],
-                    stateBefore.shareOfActor[e][i],
-                    "SP-22: shareOf changed on harvest"
-                );
-            }
+        for (uint256 i; i < 3; i++) {
+            eq(
+                stateAfter.shareOfActor[i],
+                stateBefore.shareOfActor[i],
+                "SP-22: shareOf changed on harvest"
+            );
         }
     }
 

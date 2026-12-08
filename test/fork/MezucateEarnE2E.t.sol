@@ -140,7 +140,6 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         campaign.allocateRewards(recipients, amounts);
 
         campaign.allocateRewards(recipients, amounts);
-        uint256 epoch = campaign.currentEpoch();
         assertEq(campaign.shareOf(schoolB), 7 ether);
         assertEq(campaign.shareOf(schoolA), 13 ether); // remainder
         assertEq(campaign.unallocatedYield(), 0);
@@ -157,15 +156,14 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(id20.balanceOf(address(campaign)), 20 ether);
 
-        uint256[] memory epochs = new uint256[](1);
-        epochs[0] = epoch;
-        vm.prank(schoolA);
-        uint256 paidA = campaign.claim();
+        // Permissionless: bob can settle schoolA; schoolB self-claims.
+        vm.prank(bob);
+        uint256 paidA = campaign.claim(schoolA);
         assertEq(paidA, 13 ether);
         assertEq(id20.balanceOf(schoolA), 13 ether);
 
         vm.prank(schoolB);
-        uint256 paidB = campaign.claim();
+        uint256 paidB = campaign.claim(schoolB);
         assertEq(paidB, 7 ether);
         assertEq(campaign.allocatedYield(), 0);
 
@@ -178,27 +176,25 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         vm.stopPrank();
         assertEq(campaign.totalPrincipal(), 10 ether);
 
-        // --- re-allocate as surplus arrives + multi-epoch ---
+        // --- re-allocate as surplus arrives across time ---
         _donateSurplus(address(campaign), IERC20(address(id20)), funder, 5 ether);
         address[] memory one = new address[](1);
         one[0] = schoolA;
         uint256[] memory zeroAmt = new uint256[](1);
         zeroAmt[0] = 0;
         campaign.allocateRewards(one, zeroAmt);
-        uint256 epoch2 = campaign.currentEpoch();
         assertEq(campaign.shareOf(schoolA), 5 ether);
 
-        // Cross into a new weekly epoch (Campaign.currentEpoch = timestamp / 1 weeks).
-        vm.warp((epoch2 + 1) * EPOCH + 1);
+        // Warp a week (gauge epoch cadence); recipient balances remain cumulative.
+        uint256 beforeWarp = block.timestamp;
+        vm.warp(beforeWarp + EPOCH + 1);
         _donateSurplus(address(campaign), IERC20(address(id20)), funder, 3 ether);
         campaign.allocateRewards(one, zeroAmt);
-        uint256 epoch3 = campaign.currentEpoch();
-        assertEq(epoch3, epoch2 + 1, "expected next epoch");
         assertEq(campaign.shareOf(schoolA), 8 ether);
 
         uint256 schoolBefore = id20.balanceOf(schoolA);
-        vm.prank(schoolA);
-        uint256 paidMulti = campaign.claim();
+        vm.prank(alice);
+        uint256 paidMulti = campaign.claim(schoolA);
         assertEq(paidMulti, 8 ether);
         assertEq(id20.balanceOf(schoolA), schoolBefore + 8 ether);
 

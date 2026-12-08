@@ -7,7 +7,7 @@ Source: `x-ray/x-ray.md`, `entry-points.md`, `invariants.md` @ `86b18c6` / later
 1. Deploy `CampaignFactory` (constructor deploys shared `PositionRegistry` + `Campaign` implementation).
 2. Call `factory.create(id20, gauge, maxRecipients)` → clone + `initialize` + `registerCampaign` + `gauge.activate()` in one tx.
 3. Sponsors approve Id20 to Campaign, then `deposit` / `withdraw`.
-4. Keepers call `claimGaugeRewards`; creator calls `allocateRewards`; recipients `claim`.
+4. Keepers call `claimGaugeRewards`; creator calls `allocateRewards`; anyone may `claim(recipient)`.
 
 ## Constructor / init meaning
 
@@ -21,8 +21,8 @@ Source: `x-ray/x-ray.md`, `entry-points.md`, `invariants.md` @ `86b18c6` / later
 |-------|------|
 | Sponsor | deposit/withdraw; may transfer mPOS |
 | Creator | allocateRewards only (msg.sender == creator) |
-| Recipient | claim accumulated `shareOf` balance with `claim()` |
-| Anyone | create campaigns; claimGaugeRewards |
+| Recipient | holds accumulated `shareOf` balance paid out by `claim(recipient)` |
+| Anyone | create campaigns; claimGaugeRewards; permissionless `claim(recipient)` (pays recipient) |
 
 ## Approvals / seed state for handlers
 

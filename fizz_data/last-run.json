@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "createdAt": "2026-12-06T12:00:55.035Z",
+  "createdAt": "2026-12-08T07:58:46.388Z",
   "projectRoot": ".",
   "suiteDir": "test/fizz",
   "metaDir": "fizz_data",
@@ -8,7 +8,7 @@
     {
       "name": "Campaign",
       "sourcePath": "src/Campaign.sol",
-      "sourceHash": "sha256:c1b1b3bc0ea909e2fcf0460cffd4b6a93f2c4e987223af776b50de25e1267b11",
+      "sourceHash": "sha256:942cc686cb6dc30a444d9535c0fe3756f35036f08034f17a35a09af22c9a659d",
       "constructor": {
         "inputs": [],
         "stateMutability": "nonpayable"
@@ -36,14 +36,14 @@
           "name": "claim",
           "inputs": [
             {
-              "name": "epochs",
-              "type": "array",
-              "internalType": "uint256[]"
+              "name": "recipient",
+              "type": "address",
+              "internalType": "address"
             }
           ],
           "stateMutability": "nonpayable",
           "tier": "primary",
-          "signature": "claim(uint256[])"
+          "signature": "claim(address)"
         },
         {
           "name": "claimGaugeRewards",
@@ -359,7 +359,7 @@
   ],
   "handlers": {
     "CampaignFactoryHandler.sol": "sha256:58039164bfc1d5323526ebb9651a5f4bc916d9e8749b75aa058e3aeb2e2c978d",
-    "CampaignHandler.sol": "sha256:507767f6a375daf44f18de247779f4e05b78baf30abfc2268d5bbf42429c844c",
+    "CampaignHandler.sol": "sha256:d85152f7f46fbf77338374b0b8ed3d5d2eebe1f17decc7ab926719db95f855f9",
     "Handlers.sol": "sha256:500c7dfe4b2f49b73286cc013ba7c738e43cff005e21d6ac47ccbed76d6db6fb",
     "PositionRegistryHandler.sol": "sha256:8e1e09906f90986640df8b1cba90dcbffb6301c387597bbc87ab0cf2fdbf3d7d"
   },
@@ -685,7 +685,7 @@
     {
       "id": "SP-10",
       "checkbox": "x",
-      "functionName": "property_allocateOnlyCurrentEpochAccumulates",
+      "functionName": "property_allocateOnlyAccumulatesShares",
       "file": "test/fizz/Properties.sol"
     },
     {

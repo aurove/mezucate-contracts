@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity >=0.6.2 <0.9.0;
 
-import {EnumerableSet} from "../utils/EnumerableSet.sol";
 import {vm} from "../utils/Hevm.sol";
 import {Properties} from "../Properties.sol";
 
 /// @notice Handles interactions with Campaign (primary flows).
 abstract contract CampaignHandler is Properties {
-    using EnumerableSet for EnumerableSet.UintSet;
-
     // ――――――――――――――――――――――――― Clamped ――――――――――――――――――――――――――
 
     function campaign_deposit_clamped(uint256 actorSeed, uint256 amount) public {
@@ -82,17 +79,11 @@ abstract contract CampaignHandler is Properties {
         campaign_allocateRewards(recipients, amounts);
     }
 
-    function campaign_claim_clamped(uint256 actorSeed, uint256 epochEntropy) public {
+    function campaign_claim_clamped(uint256 actorSeed, uint256 recipientSeed) public {
         setCurrentActor(actorSeed);
-        uint256 epoch = campaign.currentEpoch();
-        // Mix current and a nearby past epoch so multi-epoch claims get exercise.
-        uint256[] memory epochs = new uint256[](2);
-        epochs[0] = epoch;
-        epochs[1] = epochEntropy % 2 == 0 && epoch > 0 ? epoch - 1 : epoch;
-        if (campaign.shareOf(actor) == 0 && campaign.shareOf(actor) == 0) {
-            return;
-        }
-        campaign_claim(epochs);
+        address recipient = actors[recipientSeed % actors.length];
+        if (campaign.shareOf(recipient) == 0) return;
+        campaign_claim(recipient);
     }
 
     function campaign_donateERC20(uint256 actorSeed, uint256 amount) public {
@@ -276,7 +267,6 @@ abstract contract CampaignHandler is Properties {
         snapshotAfter();
 
         ghosts.totalAllocated += availableBefore;
-        knownEpochs.add(campaign.currentEpoch());
 
         uint256[] memory credits =
             _expectedAllocationCredits(recipients_, amounts, availableBefore);
@@ -286,27 +276,28 @@ abstract contract CampaignHandler is Properties {
 
         property_allocateConsumesAllUnallocated(availableBefore);
         property_allocateLeavesCustodyUnchanged();
-        property_allocateOnlyCurrentEpochAccumulates();
+        property_allocateOnlyAccumulatesShares();
         property_allocateIndex0Remainder(recipients_, amounts, availableBefore);
         property_allocateCannotAmplify(recipients_, amounts, availableBefore);
         property_allocatedYieldDirection(1);
     }
 
-    function campaign_claim(uint256[] memory epochs) public asActor {
+    function campaign_claim(address recipient) public asActor {
+        uint256 recipientBalBefore = token.balanceOf(recipient);
         snapshotBefore();
-        uint256 total = campaign.claim();
+        uint256 total = campaign.claim(recipient);
         snapshotAfter();
 
         ghosts.claimedYield += total;
-        if (actor == creator) {
+        if (recipient == creator) {
             ghosts.creatorClaimedYield += total;
         }
 
-        property_claimConservation(total, epochs);
-        property_cannotClaimOthersShares();
+        property_claimConservation(total, recipient, recipientBalBefore);
+        property_cannotClaimOthersShares(recipient);
         property_claimCannotUnderflowFloor(total);
         property_allocatedYieldDirection(-1);
-        property_claimIdempotent(epochs);
+        property_claimIdempotent(recipient);
         property_harvestSandwichCannotStealPrincipal();
     }
 
@@ -380,8 +371,7 @@ abstract contract CampaignHandler is Properties {
 
         recipient = toActor(recipient);
         uint256 ayBefore = campaign.allocatedYield();
-        uint256 epoch = campaign.currentEpoch();
-        // Prior unclaimed share in this epoch (claim pays priorShare + this allocation).
+        // Prior unclaimed share (claim settles priorShare + this allocation).
         uint256 priorShare = campaign.shareOf(recipient);
 
         address[] memory recipients_ = new address[](1);
@@ -392,17 +382,15 @@ abstract contract CampaignHandler is Properties {
         vm.prank(creator);
         campaign.allocateRewards(recipients_, amounts);
         ghosts.totalAllocated += availableBefore;
-        knownEpochs.add(epoch);
         allocatedTo[recipient] += availableBefore;
-
-        uint256[] memory epochs = new uint256[](1);
-        epochs[0] = epoch;
 
         uint256 paidSum;
         uint256 share = campaign.shareOf(recipient);
         if (share > 0) {
-            vm.prank(recipient);
-            uint256 paid = campaign.claim();
+            // Permissionless: a different actor may settle the recipient's claim.
+            address settler = actors[0] == recipient && actors.length > 1 ? actors[1] : actors[0];
+            vm.prank(settler);
+            uint256 paid = campaign.claim(recipient);
             paidSum += paid;
             ghosts.claimedYield += paid;
             if (recipient == creator) {
