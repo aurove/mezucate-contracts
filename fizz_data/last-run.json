@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "createdAt": "2026-12-08T07:58:46.388Z",
+  "createdAt": "2026-12-09T07:44:44.531Z",
   "projectRoot": ".",
   "suiteDir": "test/fizz",
   "metaDir": "fizz_data",
@@ -8,7 +8,7 @@
     {
       "name": "Campaign",
       "sourcePath": "src/Campaign.sol",
-      "sourceHash": "sha256:942cc686cb6dc30a444d9535c0fe3756f35036f08034f17a35a09af22c9a659d",
+      "sourceHash": "sha256:0a0505ec32bd3e7ee6fc3155cde3b9dab2adccf2ce86de3ab4b5ef1e5df40cb0",
       "constructor": {
         "inputs": [],
         "stateMutability": "nonpayable"

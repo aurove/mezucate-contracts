@@ -51,4 +51,7 @@ sort_imports = false
 via_ir = false
 # Required for Medusa/crytic-compile with Foundry 1.8.x (avoids DeployHelper missing-file errors).
 dynamic_test_linking = false
+# Limit compile set to the fizz harness. Unit/fork suites stay on [profile.default]
+# (via_ir=true); test/fork MezucateEarnE2E hits stack-too-deep under via_ir=false.
+test = "test/fizz"
 # <<< fizz fuzz profile
