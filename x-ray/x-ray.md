@@ -1,6 +1,6 @@
 # X-Ray Report
 
-> Mezucate | 392 nSLOC | 86b18c6 (`main`) | Foundry | 06/12/26
+> Mezucate | 376 nSLOC | d71d362 (`main`) | Foundry | 09/12/26
 
 ---
 
@@ -21,7 +21,7 @@ For a visual overview of the protocol's architecture, see the [architecture diag
 | Subsystem | Key Contracts | nSLOC | Role |
 |-----------|--------------|------:|------|
 | Factory | CampaignFactory | 69 | Deploys shared registry + Campaign clones; indexes by Id20 |
-| Campaign | Campaign, Vault, Id20Interactions | 241 | Principal custody, gauge I/O, creator allocation, claims |
+| Campaign | Campaign, Vault, Id20Interactions | 225 | Principal custody, gauge I/O, creator allocation, claims |
 | Registry | PositionRegistry | 82 | Shared ERC721 ledger for per-deposit principal |
 
 ### How It Fits Together
@@ -61,7 +61,6 @@ Anyone.claimGaugeRewards()
 Creator.allocateRewards(recipients, amounts)
 ├─ available = unallocatedYield()    ← accruedYield − allocatedYield
 ├─ indices n-1..1 get capped amounts[i]; index 0 gets remainder
-├─ emit YieldAllocated(recipient, amount) for each nonzero credit
 └─ allocatedYield += available
 
 Anyone.claim(recipient)
@@ -74,108 +73,110 @@ Anyone.claim(recipient)
 
 ## 2. Threat & Trust Model
 
-> **Bullet brevity rule (applies to every bullet-heavy subsection in Sections 2, 3, 6):** one tight sentence per bullet — ideally one line, max two. Don't restate what the `file:line` reference already shows.
-
 ### Protocol Threat Profile
 
-> Protocol classified as: **Yield Aggregator / Vault** with **custom reward-distributor** characteristics
+> Protocol classified as: **Yield Aggregator / Vault** with **discretionary reward-distribution** characteristics
 
-Sponsor Id20 is custodied with NFT principal accounting and an external gauge harvest path; surplus distribution is fully creator-directed rather than share-pro-rata. Primary threats track vault donation/surplus accounting and creator allocation integrity; secondary threats follow gauge dependency and clone initialization.
+Campaigns custody Id20, measure surplus via `balanceOf − totalPrincipal`, harvest external gauge rewards, and route surplus through a creator-controlled allocation into claimable balances — vault accounting plus discretionary yield routing, without ERC4626 share inflation math.
 
 ### Actors & Adversary Model
 
 | Actor | Trust Level | Capabilities |
 |-------|-------------|-------------|
-| Sponsor | Untrusted | Deposit/withdraw own NFT principal; transfer mPOS freely |
-| Creator | Bounded (immutable allocator set at init; no transfer/renounce) | Instant `allocateRewards` over all unallocated surplus; not pausable |
-| Recipient | Untrusted | Claim full recorded `shareOf` balance |
-| Factory caller | Untrusted | Permissionless `create` / `createDeterministic`; becomes that clone’s creator |
-| Registered Campaign | Bounded (`onlyCampaign` via factory registration) | Mint/reduce positions bound to self as vault |
-| Keeper / anyone | Untrusted | Permissionless `claimGaugeRewards` |
+| Sponsor | Untrusted | Deposit/withdraw own mPOS principal; transfer NFT. Instant; not pausable. |
+| Creator | Bounded (immutable per clone; sole allocator) | Instant `allocateRewards` of **all** unallocated surplus; no timelock/pause; cannot seize principal. |
+| Recipient | Untrusted | Passive `shareOf`; receives Id20 only via `claim(recipient)`. |
+| Factory caller | Untrusted | Permissionless `create` / `createDeterministic`; becomes that clone's creator. |
+| Keeper / Anyone | Untrusted | `claimGaugeRewards`, permissionless `claim(recipient)`. |
 
 **Adversary Ranking** (ordered by threat level for this protocol type, adjusted by git evidence):
 
-1. **Compromised / malicious creator** — Immutable sole allocator of all surplus for the campaign’s lifetime.
-2. **Donation / surplus manipulator** — Direct Id20 transfers inflate `accruedYield` the same as gauge rewards.
-3. **Malicious first / parallel campaign deployer** — Permissionless factory create with attacker-chosen Id20/gauge/`maxRecipients`.
-4. **External gauge / Id20 behavior change** — Upgradeable or non-standard asset/gauge breaks custody and harvest assumptions.
-5. **NFT / position griefing party** — Transfers or holds mPOS to control withdraw timing relative to reserved yield.
+1. **Compromised / malicious creator** — Holds unilateral, instant control over how all unallocated surplus is assigned.
+2. **Donation / direct-transfer attacker** — Can inflate `accruedYield` by sending Id20 outside `deposit`, feeding creator-allocatable surplus.
+3. **External gauge / Id20 dependency failure** — Gauge pause, mismatch, or Id20 non-standard behavior breaks harvest and custody assumptions.
+4. **mPOS ownership attacker** — NFT theft or phishing moves withdraw rights without changing vault `totalPrincipal`.
+5. **First-mover clone configurator** — Permissionless create chooses `id20` / `gauge` / `maxRecipients` for a new isolated campaign.
 
 See [entry-points.md](entry-points.md) for the full permissionless entry point map.
 
 ### Trust Boundaries
 
-- **Creator seat** — No timelock, pause, or rotation; `Campaign.sol` gates allocation only. Worst instant action: assign 100% of unallocated surplus to self whenever allocation is called.
+- **Creator ↔ surplus** — No delay on `allocateRewards` (`Campaign.sol:113-160`); worst instant action is assigning all unallocated yield including donated Id20. *Git signal: allocation path rewritten across `40ab383`, `6adc4c7`, `28666d7`, `d71d362`.*
 
-- **Factory → registry** — Immutable `factory` on `PositionRegistry`; `registerCampaign` is one-shot. Compromised factory key (if any were privileged — it is not; create is permissionless) is N/A; blast radius is new clones only.
+- **Vault ↔ registry** — Only registered campaigns mint/reduce (`PositionRegistry.sol:50-53,81-121`); factory is sole registrar. Blast radius of a buggy Campaign is limited to positions it minted.
 
-- **Campaign ↔ PositionRegistry** — `onlyCampaign` + `WrongVault` bind mint/reduce to the registering clone (`PositionRegistry.sol:81-103`). *Git signal: access_control area 5 commits including registry rewrite `1ecbb60`.*
+- **Campaign ↔ Id20Gauge** — Initialize checks `gauge.id20()` match (`Id20Interactions.sol:25-28`) then permanent `activate()`; harvest trusts gauge `claim` / `accountState`.
 
-- **Campaign ↔ Id20Gauge** — Init-time `gauge.id20()` match only (`Id20Interactions.sol:25-28`); no ongoing validation of claim amounts.
+- **Clone initialize** — Factory calls `initialize` in the same tx as clone creation (`CampaignFactory.sol:90-91`), closing the classic separate-tx init front-run window for factory-created clones.
 
 ### Key Attack Surfaces
 
-- **Creator allocation remainder semantics** &nbsp;&#91;[I-7](invariants.md#i-7), [I-2](invariants.md#i-2)&#93; — `allocateRewards` ignores `amounts[0]`, caps later indices, allows duplicates, and emits one `YieldAllocated` event per nonzero credit; off-chain accounting should aggregate duplicate recipients across calls.
+- **Creator discretionary allocation** &nbsp;[[G-5](invariants.md#g-5), [I-5](invariants.md#i-5), [X-3](invariants.md#x-3)] — `allocateRewards` (`Campaign.sol:113-160`) assigns 100% of `unallocatedYield` with index-0 remainder and allowed duplicates; worth tracing ballot edge cases and donated surplus paths.
 
-- **Balance-based surplus vs reserved yield** &nbsp;&#91;[I-8](invariants.md#i-8), [E-2](invariants.md#e-2), [X-1](invariants.md#x-1)&#93; — `accruedYield` / `unallocatedYield` read `balanceOf` (`Vault.sol:46-52`, `Campaign.sol:105-111`); worth confirming donation and gauge-claim paths stay solvent against `_solvencyFloor`.
+- **Donation-inflated surplus** &nbsp;[[X-3](invariants.md#x-3), [I-5](invariants.md#i-5)] — `accruedYield` reads raw `balanceOf` (`Vault.sol:46-52`); worth confirming product intent that non-deposit Id20 is creator-allocatable.
 
-- **Permissionless gauge harvest** &nbsp;&#91;[X-3](invariants.md#x-3)&#93; — `claimGaugeRewards` (`Campaign.sol:115-118`) pulls external rewards with no storage Δ until allocation; worth checking claim return vs balance increase and reentrancy through gauge/token callbacks despite `nonReentrant`.
+- **Solvency floor vs allocated yield** &nbsp;[[X-2](invariants.md#x-2), [E-1](invariants.md#e-1), [G-14](invariants.md#g-14)] — Withdraw checks `balance ≥ totalPrincipal + allocatedYield` (`Campaign.sol:178-180`, `Vault.sol:91-93`); worth confirming claim and withdraw ordering under concurrent surplus.
 
-- **NFT principal authority** &nbsp;&#91;[I-1](invariants.md#i-1), [X-2](invariants.md#x-2)&#93; — Withdraw rights follow ERC721 ownership (`Vault.sol:73-78`) while `totalPrincipal` is vault-global; worth tracing transfer + partial withdraw against reserved `allocatedYield`.
+- **Permissionless claim payee** &nbsp;[[E-2](invariants.md#e-2), [I-1](invariants.md#i-1)] — `claim(recipient)` (`Campaign.sol:164-174`) always pays `recipient`; worth confirming no path redirects to caller and griefing is limited to helping the recipient.
 
-- **Clone initialize one-shot** &nbsp;&#91;[I-4](invariants.md#i-4), [I-5](invariants.md#i-5)&#93; — `initialize` (`Campaign.sol:70-97`) is externally callable on uninitialized clones; factory path is atomic, but worth confirming no orphaned-clone init window for CREATE2 salts.
+- **Shared PositionRegistry** &nbsp;[[X-1](invariants.md#x-1), [G-21](invariants.md#g-21)] — One registry serves all factory campaigns (`CampaignFactory.sol:40-41`); worth tracing cross-campaign isolation of `vaultOf` / `amountOf`.
 
-- **Shared registry blast radius** &nbsp;&#91;[I-6](invariants.md#i-6), [G-18](invariants.md#g-18)&#93; — One `PositionRegistry` serves all factory campaigns (`CampaignFactory.sol:40-41`); worth confirming `WrongVault` / `onlyCampaign` isolation under concurrent clones on the same Id20.
+- **Gauge harvest dependency** &nbsp;[[G-18](invariants.md#g-18), [G-19](invariants.md#g-19)] — `claimGaugeRewards` (`Campaign.sol:101-104`) trusts external `gauge.claim`; worth confirming activate-once and claimable accounting under Id20 transfer hooks.
+
+- **mPOS transfer of withdraw rights** — ERC721 transfer moves `withdraw` authority without vault storage changes; worth confirming sponsors understand NFT custody risk.
 
 ### Upgrade Architecture Concerns
 
-- **Fixed implementation clones** — Factory stores immutable `implementation` (`CampaignFactory.sol:17-41`); no UUPS/transparent upgrade. New logic requires a new factory; live clones do not migrate.
-
-- **Implementation locked** — Constructor sets `initialized = true` (`Campaign.sol:61-64`); `NotClone` blocks init on the logic contract.
+- **EIP-1167 clones, non-upgradeable** — Implementation is init-locked (`Campaign.sol:52-55`); each clone is a fixed bytecode instance. No UUPS/transparent admin upgrade path in scope.
+- **Implementation address immutable on factory** — `implementation` set in factory constructor (`CampaignFactory.sol:39-42`); new logic requires a new factory + registry.
 
 ### Protocol-Type Concerns
 
 **As a Yield Aggregator / Vault:**
-- Share-inflation-style first-depositor attack is muted (NFT principal, not ERC4626 shares), but donation still inflates creator-allocatable surplus via `balanceOf` (`Vault.sol:46-52`).
-- Withdraw checks solvency after transfer (`Vault.sol:89-93`) — worth confirming CEI ordering vs Id20 callbacks under `nonReentrant`.
+- Surplus uses `balanceOf`-based accounting (`Vault.sol:46-52`) — donation-sensitive by design; no virtual offset / dead shares (principal is 1:1 NFT amount, not ERC4626 shares).
+- Harvest is permissionless and thin (`Campaign.sol:101-104`) — no strategy migration approvals to revoke.
 
-**As a reward distributor:**
-- Creator allocation is absolute-amount + remainder-to-index-0, not BPS (`Campaign.sol:144-170`); no on-chain check that recipients earned eligibility.
+**As discretionary reward distribution:**
+- Allocation is absolute amounts with leftover-to-index-0 (`Campaign.sol:129-158`), not BPS or equal-share voting — rounding and remainder concentration sit at the creator ballot.
+- `shareOf` is epoch-independent and accumulates (`Campaign.sol:143-155`, `28666d7`) — prior unclaimed credit survives re-allocation.
 
 ### Temporal Risk Profile
 
 **Deployment & Initialization:**
-- `create` / `createDeterministic` initialize in-process (`CampaignFactory.sol:79-98`) — init front-run on the same clone is mitigated; CREATE2 salt griefing of predicted addresses remains.
-- Implementation is pre-initialized; clones start `initialized == false` until factory call.
+- Factory create initializes + registers + activates in one tx (`CampaignFactory.sol:64-66,90-91`) — mitigates init front-running for factory clones.
+- Implementation constructor latches `initialized=true` (`Campaign.sol:52-55`) — mitigates logic-contract takeover via `initialize`.
 
 **Market Stress:**
-- No oracle/liquidation path; stress surfaces are Id20/gauge pause or claim failure leaving surplus stuck until harvest succeeds, while principal remains withdrawable down to `_solvencyFloor`.
+- No pause or withdrawal rate limit; sponsors can exit principal anytime subject to solvency floor — allocated yield can strand if Id20 liquidity/hooks fail externally.
 
 ### Composability & Dependency Risks
 
 **Dependency Risk Map:**
 
-> **Id20 (IERC20)** — via `Vault.deposit` / `withdraw` / `_transferAsset`
-> - Assumes: standard transfer amounts; no rebase mid-accounting
-> - Validates: SafeERC20 wrappers; zero-address at init only
-> - Mutability: External (may be upgradeable / pausable / blacklistable)
-> - On failure: revert on transfer failure
+> **Id20 (Aurove)** — via `Vault.deposit/withdraw/claim`
+> - Assumes: standard ERC20 transfer amounts; SafeERC20 used
+> - Validates: non-zero address at init; no fee-on-transfer / rebase checks
+> - Mutability: external protocol (upgradeable/governed outside this repo)
+> - On failure: transfers revert → user ops revert
 
-> **Id20Gauge** — via `Id20Interactions._activateGauge` / `_claimGaugeRewards`
-> - Assumes: `id20()` match; `claim` credits this contract; `accountState.claimableReward` truthful
-> - Validates: init-time Id20 match; claimable ≠ 0 before claim
-> - Mutability: External gauge program
-> - On failure: `NoGaugeRewards` / gauge revert — surplus path stalls
+> **Id20Gauge** — via `Id20Interactions._activateGauge/_claimGaugeRewards`
+> - Assumes: `id20()` match; `claim(receiver)` pays Id20 to Campaign; `accountState.claimableReward` truthful
+> - Validates: gauge↔id20 match at init; claimable ≠ 0 before claim
+> - Mutability: external; activate is permanent for this account
+> - On failure: harvest reverts; surplus can still arrive via direct Id20 transfer
 
-> **OpenZeppelin Clones / ERC721 / ReentrancyGuard / SafeERC20** — via factory, registry, vault
-> - Assumes: OZ v5.4.0 submodule semantics
+> **OpenZeppelin Clones / ERC721 / ReentrancyGuard / SafeERC20** — via factory, registry, Vault
+> - Assumes: OZ v5.4.0 submodule behavior
 > - Validates: N/A (library)
-> - Mutability: Pinned submodule
-> - On failure: clone/mint/reentrancy assumptions break
+> - Mutability: pinned submodule
+> - On failure: clone/mint/transfer revert
 
 **Token Assumptions** *(unvalidated only)*:
-- Id20: assumes non-rebasing, no fee-on-transfer — impact if violated: `totalPrincipal` / NFT amounts diverge from real balances
-- Id20: assumes transfers do not callback into Campaign beyond `nonReentrant` coverage — impact if violated: cross-function reentrancy surface on registry calls without their own guard
+- Id20: assumes no fee-on-transfer and no rebase — impact if violated: `totalPrincipal` / `allocatedYield` diverge from real balance
+- Id20: assumes transfers do not callback into Campaign in a way that bypasses `nonReentrant` on alternate entry — SafeERC20 + guard cover standard paths
+
+**Shared State Exposure:**
+- Shared `PositionRegistry` across all campaigns from one factory — NFT id space and `isCampaign` map are global to that factory instance
 
 ---
 
@@ -185,12 +186,12 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 >
 > A dedicated reference file contains the complete invariant analysis — do not look here for the catalog.
 >
-> - **18 Enforced Guards** (`G-1` … `G-18`) — per-call preconditions with `Check` / `Location` / `Purpose`
-> - **8 Single-Contract Invariants** (`I-1` … `I-8`) — Conservation, Bound, Ratio, StateMachine, Temporal
+> - **22 Enforced Guards** (`G-1` … `G-22`) — per-call preconditions with `Check` / `Location` / `Purpose`
+> - **6 Single-Contract Invariants** (`I-1` … `I-6`) — Conservation, Bound, Ratio, StateMachine, Temporal
 > - **3 Cross-Contract Invariants** (`X-1` … `X-3`) — caller/callee pairs that cross scope boundaries
 > - **2 Economic Invariants** (`E-1` … `E-2`) — higher-order properties deriving from `I-N` + `X-N`
 >
-> Every inferred block cites a concrete Δ-pair, guard-lift + write-sites, state edge, temporal predicate, or NatSpec quote. The **On-chain=No** blocks are the high-signal ones — each is simultaneously an invariant and a potential bug. Attack-surface bullets above cross-link directly into the relevant blocks (e.g. `[X-3]`, `[I-8]`).
+> Every inferred block cites a concrete Δ-pair, guard-lift + write-sites, state edge, temporal predicate, or NatSpec quote. The **On-chain=No** blocks are the high-signal ones — each is simultaneously an invariant and a potential bug. Attack-surface bullets above cross-link directly into the relevant blocks (e.g. `[X-3]`, `[I-1]`).
 
 ---
 
@@ -198,12 +199,10 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 
 | Aspect | Status | Notes |
 |--------|--------|-------|
-| README | Present | `README.md` — architecture tree, yield flow, deploy commands |
-| NatSpec | Present | `@title` / `@notice` / `@dev` / `@inheritdoc` on public surfaces |
-| Spec/Whitepaper | Missing | No separate protocol spec beyond README |
-| Inline Comments | Adequate | Allocation remainder loop documented in NatSpec (`Campaign.sol:121-126`) |
-
-Doc-stated global properties (per README / NatSpec) treated as `(per spec)` where echoed: creator-only allocation, index-0 remainder, `_solvencyFloor` reserves `allocatedYield`, permissionless gauge claim.
+| README | Present | `README.md` — architecture, develop, fork E2E, audit/fizz tables |
+| NatSpec | ~70 annotations | Titles/notices on public API; solid coverage on Campaign/Vault/Registry |
+| Spec/Whitepaper | Missing | No formal whitepaper; `fizz_data/protocol-understanding.md` is derived from prior x-ray |
+| Inline Comments | Adequate | Allocation remainder rules and solvency override documented in-code |
 
 ---
 
@@ -211,69 +210,79 @@ Doc-stated global properties (per README / NatSpec) treated as `(per spec)` wher
 
 | Metric | Value | Source |
 |--------|-------|--------|
-| Test files | 5 (`*.t.sol`) + 2 harness + 2 mocks | File scan |
-| Test functions | 35 | File scan |
-| Line coverage | 98.37% lines (src files ≥94.87%) | `forge coverage` |
-| Branch coverage | 82.61% | `forge coverage` |
+| Test files | 35 (8 with test/property fns excl. mocks/harness) | File scan |
+| Test functions | 36 unit + 3 fork + 83 fizz `property_*` | File scan |
+| Line coverage (src) | Campaign 98.4%, Factory 100%, Registry 100%, Vault 94.9%, Id20Interactions 100% | `forge coverage --ir-minimum` |
+| Branch coverage (src) | ~84–100% on in-scope files | Same run (total repo % diluted by unscanned fizz/fork helpers) |
 
 ### Test Depth
 
 | Category | Count | Contracts Covered |
 |----------|-------|-------------------|
-| Unit | 35 | Campaign, Vault, Id20Interactions, PositionRegistry, DeployCampaign |
-| Stateless Fuzz | 0 | none |
-| Stateful Fuzz (Foundry) | 0 | none |
-| Formal Verification (Certora) | 0 | none |
-| Formal Verification (Halmos) | 0 | none |
+| Unit | 36 | Campaign, Vault, Id20Interactions, PositionRegistry, DeployCampaign |
+| Integration | covered in Campaign multi-clone + factory tests | CampaignFactory, Campaign, Registry |
+| Fork | 3 | Mezo mainnet Earn→Id20→Campaign E2E (opt-in `FORK_TESTS=1`) |
+| Stateless Fuzz | 0 | — |
+| Stateful Fuzz (Foundry) | 0 | — |
+| Stateful Fuzz (Echidna) | 83 properties / 1 config | FuzzTester + Properties.sol |
+| Stateful Fuzz (Medusa) | 83 properties / 1 config | same harness (`medusa.json`) |
+| Formal Verification (Certora) | 0 | — |
+| Formal Verification (Halmos) | 0 | — |
+| Formal Verification (HEVM) | 0 | — |
 
 ### Gaps
 
-- No stateful invariant / Echidna / Medusa suite for `allocatedYield ↔ Σ shareOf` or solvency floor under interleaved deposit/allocate/claim/donate.
-- No fork tests against live Id20Gauge.
-- No formal verification of conservation Δ-pairs.
+- No Foundry `invariant_` suite or `testFuzz_` harness (Medusa/Echidna cover stateful properties instead)
+- No Certora / Halmos / HEVM formal specs
+- Fork E2E is opt-in and skipped in default `forge test` / coverage unless `FORK_TESTS=1`
+- Recorded Echidna prod run still notes SP-13 sender-model divergence vs Medusa (`campaign_claim_clamped`) — worth confirming property semantics under both tools
 
 ---
 
 ## 6. Developer & Git History
 
-> Repo shape: normal_dev — 21 commits over 4 days (2026-12-02 → 2026-12-06); analyzed branch: `main` at `86b18c6`.
+> Repo shape: normal_dev — 28 commits, 19 source-touching, 6-day date spread (2026-12-02 → 2026-12-08). Analyzed branch: `main` at `d71d362`.
 
 ### Contributors
 
 | Author | Commits | Source Lines (+/-) | % of Source Changes |
 |--------|--------:|--------------------|--------------------:|
-| newtmex | 21 | +1728 / −1091 | 100% |
+| newtmex | 28 | +1753 / -1139 | 100% |
+
+Single-developer dominance (100% of source changes).
 
 ### Review & Process Signals
 
 | Signal | Value | Assessment |
 |--------|-------|------------|
 | Unique contributors | 1 | Single-dev |
-| Merge commits | 0 of 21 (0%) | No merge-based peer review signal |
-| Repo age | 2026-12-02 → 2026-12-06 | 4 days |
-| Recent source activity (30d) | 17 source-touching commits | Entire history is a late burst |
-| Test co-change rate | 100% | Every source-touching commit also touched tests (co-modification, not coverage) |
+| Merge commits | 0 of 28 (0%) | No merge-based peer review signal |
+| Repo age | 2026-12-02 → 2026-12-08 | 6 days |
+| Recent source activity (30d) | 19 commits | Active burst (entire history) |
+| Test co-change rate | 100% | Every source-touching commit also touched tests |
 
 ### File Hotspots
 
 | File | Modifications | Note |
 |------|-------------:|------|
-| src/Rewards.sol (renamed → Campaign) | 9 | Highest churn through vote/lock → creator-allocation rewrite |
-| src/Campaign.sol | 7 | Post-rename hotspot |
-| src/RewardsFactory.sol (→ CampaignFactory) | 6 | Factory churn with product pivots |
-| src/PositionRegistry.sol | 5 | Access-control / fund-flow dangerous area |
-| src/interfaces/Vault.sol | 2 | Principal extraction |
+| src/Campaign.sol (ex Rewards.sol) | 9+9 | Highest churn — allocation/claim redesign |
+| src/CampaignFactory.sol (ex RewardsFactory) | 3+6 | Create/index + registry wiring |
+| src/PositionRegistry.sol | 5 | Shared principal NFT |
+| src/interfaces/Vault.sol | 2 | Extracted custody layer |
+| src/interfaces/Id20Interactions.sol | 2 | Extracted gauge I/O |
 
 ### Security-Relevant Commits
 
 | SHA | Date | Subject | Score | Key Signal |
 |-----|------|---------|------:|------------|
-| 1e28114 | 2026-12-02 | feat: lock sponsor positions to next reward epoch as NFTs | 10 | Guards + access control + transfers (later removed) |
-| 1ecbb60 | 2026-12-06 | feat: central PositionRegistry NFT for vault principal | 8 | Access control + fund flows + accounting |
-| 40ab383 | 2026-12-06 | feat: creator bps yield allocation without NFT locks | 8 | Large rewrite; removes runtime guards; access control |
-| 1b28a48 | 2026-12-04 | feat: weekly equal-share vote and per-winner yield claims | 8 | Accounting + transfers (superseded) |
-| 8e0d044 | 2026-12-06 | refactor: extract principal accounting into Vault | 6 | Fund-flow extraction |
-| d753b22 | 2026-12-02 | feat: add Rewards vault for sponsor Id20 principal vs yield | 6 | Initial vault accounting |
+| 1e28114 | 2026-12-02 | feat: lock sponsor positions to next reward epoch as NFTs | 10 | guards + access + transfers + accounting |
+| d71d362 | 2026-12-08 | feat: make Campaign.claim permissionless for any recipient | 8 | access rewrite + transfer payee |
+| 1ecbb60 | 2026-12-06 | feat: central PositionRegistry NFT for vault principal | 8 | access + fund flows across 5 files |
+| 40ab383 | 2026-12-06 | feat: creator bps yield allocation without NFT locks | 8 | large rewrite; removes prior lock/vote path |
+| 1b28a48 | 2026-12-04 | feat: weekly equal-share vote and per-winner yield claims | 8 | access + accounting (later superseded) |
+| 28666d7 | 2026-12-07 | Make campaign reward shares epoch independent | 7 | share accounting rewrite |
+| 8e0d044 | 2026-12-06 | refactor: extract principal accounting into Vault | 6 | fund-flow extraction |
+| d753b22 | 2026-12-02 | feat: add Rewards vault for sponsor Id20 principal vs yield | 6 | initial vault surface |
 
 ### Dangerous Area Evolution
 
@@ -286,7 +295,7 @@ Doc-stated global properties (per README / NatSpec) treated as `(per spec)` wher
 
 | Library | Path | Upstream | Status | Notes |
 |---------|------|----------|--------|-------|
-| openzeppelin-contracts | lib/openzeppelin-contracts | OpenZeppelin | Submodule | v5.4.0 pin; multi-pragma tree normal for OZ |
+| openzeppelin-contracts | lib/openzeppelin-contracts | OpenZeppelin | Submodule | Pinned v5.4.0; broad pragma matrix is upstream normal |
 
 ### Technical Debt Markers
 
@@ -294,28 +303,30 @@ None detected (`TODO`/`FIXME`/`HACK`/`XXX` count = 0).
 
 ### Security Observations
 
-- **Single-developer dominance** — newtmex authored 100% of source line changes.
-- **No merge commits** — no on-branch peer-review signal across 21 commits.
-- **4-day product pivot** — vote/lock NFT design (`1e28114`, `1b28a48`) replaced by creator allocation (`40ab383`) then Vault/Id20Interactions extract.
-- **100% test co-change** — every source commit touched tests; residual risk is missing fuzz/invariant categories, not untested commits.
-- **Access-control hotspot** — PositionRegistry changed in 5 dangerous-area commits including `1ecbb60` / `40ab383`.
-- **Large rewrite without residual TODOs** — `40ab383` (−602 lines class) removed locks/voting cleanly on current `main`.
+- **Single-developer concentration** — newtmex authored 100% of commits and source line changes.
+- **No merge commits** — no on-branch peer-review signal in git history.
+- **Rapid mechanism churn** — lock/vote/epoch paths added then removed within days (`1e28114` → `40ab383` → `28666d7` → `d71d362`).
+- **Permissionless claim is newest change** — `d71d362` (2026-12-08) rewrote claim access + payee semantics with tests.
+- **Perfect test co-change** — 100% of source commits also modified tests (co-modification, not coverage).
+- **Fizz suite present** — Medusa/Echidna harness + recorded prod runs documented in README (post-`86b18c6` readiness upgrade).
+- **OZ submodule pinned** — no internalized fork divergence beyond normal multi-pragma upstream tree.
 
 ### Cross-Reference Synthesis
 
-- **Campaign/Rewards is #1 churn and #1 allocation surface** — git hotspot + `allocateRewards` remainder semantics → highest-leverage review: `Campaign.sol:127-173` with [I-2](invariants.md#i-2)/[I-7](invariants.md#i-7).
-- **PositionRegistry access_control commits align with X-2** — mint/reduce isolation under shared registry is the cross-clone trust boundary.
-- **Solvency floor introduced with Vault extract (`8e0d044`) + allocatedYield reserve** — pairs with [X-1](invariants.md#x-1)/[E-1](invariants.md#e-1) for withdraw-vs-claim ordering review.
+- **Campaign.sol is #1 churn and #1 attack-surface host** — creator allocation, donation surplus, solvency floor, and permissionless claim all live there → highest-leverage review target.
+- **`d71d362` claim rewrite aligns with E-2 / I-1** — permissionless caller + recipient-only payee is the economic claim path auditors should re-verify first.
+- **Access-control dangerous-area commits cluster on PositionRegistry** — shared NFT ledger isolation (`X-1`) is the cross-campaign trust hinge.
+- **X-3 donation gap is intentional product shape** — balanceOf surplus feeds creator allocation; confirm against off-chain expectations rather than treating as accidental omission.
 
 ---
 
 ## X-Ray Verdict
 
-**FRAGILE** — Unit tests are thorough (35 passing, ~98% line coverage) and roles are clear, but there is no fuzz/invariant/formal layer and no timelock/pause around the immutable creator allocator after a 4-day single-dev rewrite.
+**FRAGILE** — Access control has clear roles but no timelock/pause/multisig; tests and docs are stronger than the privilege model.
 
 **Structural facts:**
-1. 392 in-scope nSLOC across Factory, Campaign (Vault + Id20Interactions), and PositionRegistry.
-2. 35 unit tests, 0 fuzz / 0 Foundry invariant / 0 formal verification; forge coverage 98.37% lines / 82.61% branches.
-3. Single developer (newtmex) authored 100% of source changes across 21 commits in 4 days; 0 merge commits.
-4. No Ownable admin, pause, or upgrade path; creator and gauge/Id20 wiring are one-shot per clone.
-5. EIP-1167 clones share one PositionRegistry; implementation is init-locked at construction.
+1. 376 in-scope nSLOC across 3 subsystems (Factory, Campaign+Vault+Id20Interactions, PositionRegistry); Foundry, solc 0.8.28.
+2. 11 state-changing entry points: 5 permissionless, 5 role-gated, 0 admin-only, plus one-shot `initialize`; no Ownable/pause/upgrade admin.
+3. Unit (36) + opt-in fork (3) + Medusa/Echidna stateful properties (83) with recorded Medusa 81/0 prod run; src line coverage ≥94.9% on in-scope files.
+4. Single developer (100% commits); 0 merge commits; 6-day repo age; 100% test co-change on source commits.
+5. Latest HEAD `d71d362` makes `claim(recipient)` permissionless with recipient-only payout; prior epoch/vote/lock mechanisms removed from current branch code.

@@ -1,6 +1,6 @@
 # Entry Point Map
 
-> Mezucate | 11 entry points | 6 permissionless | 4 role-gated | 0 admin-only | 1 initialization
+> Mezucate | 11 entry points | 5 permissionless | 5 role-gated | 0 admin-only (+ 1 initializer)
 
 ---
 
@@ -8,25 +8,27 @@
 
 ### Setup (Anyone → Factory)
 
-`CampaignFactory.create()` / `createDeterministic()` → `Campaign.initialize()` → `PositionRegistry.registerCampaign()` → `gauge.activate()`
+`CampaignFactory.constructor()` → `create(id20, gauge, maxRecipients)` / `createDeterministic(..., salt)`
+→ `Campaign.initialize(...)` → `PositionRegistry.registerCampaign(campaign)` → `gauge.activate()`
+◄── `id20` / `gauge` non-zero; `gauge.id20() == id20`; `maxRecipients ∈ [1, 64]`
 
 ### Sponsor Flow
 
-`[factory create above]` → `Campaign.deposit()` → `PositionRegistry.mint()`
-                              ├─→ `Campaign.withdraw()` → `PositionRegistry.reduceAmount()`  ◄── caller owns NFT; balance ≥ totalPrincipal + allocatedYield
-                              └─→ NFT `transfer` / `safeTransfer` (OZ ERC721)  ◄── moves withdraw rights; vault `totalPrincipal` unchanged
+`[create above]` → Id20 `approve(campaign)` → `Campaign.deposit(amount)`
+├─→ `Campaign.withdraw(tokenId, amount)`  ◄── caller owns mPOS; `vaultOf == campaign`; post-balance ≥ floor
+└─→ mPOS `transferFrom` / `safeTransferFrom`  ◄── moves withdraw rights; vault `totalPrincipal` unchanged
 
-### Yield Intake (Anyone)
+### Yield Flow
 
-`[campaign activated above]` → `Campaign.claimGaugeRewards()` → `Id20Gauge.claim`  ◄── claimableReward > 0
+`[deposit above]` → (optional) `Anyone.claimGaugeRewards()`  ◄── gauge `claimableReward > 0`
+→ `Creator.allocateRewards(recipients, amounts)`  ◄── `unallocatedYield > 0`; ballot length valid
+→ `Anyone.claim(recipient)`  ◄── `shareOf[recipient] > 0`; Id20 paid to recipient
 
-### Creator Allocation
+### Registry (internal to create / deposit / withdraw)
 
-`[unallocatedYield > 0]` → `Campaign.allocateRewards(recipients, amounts)`  ◄── msg.sender == creator; may repeat whenever new surplus arrives
-
-### Recipient Claim
-
-`[allocateRewards above]` → `Campaign.claim(recipient)`  ◄── permissionless; shareOf[recipient] > 0; pays and clears that recipient's full balance
+`[factory create]` → `registerCampaign` (`onlyFactory`)
+`[deposit]` → `mint` (`onlyCampaign`)
+`[withdraw]` → `reduceAmount` (`onlyCampaign`)
 
 ---
 
@@ -37,47 +39,35 @@
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external |
-| Caller | Anyone (becomes campaign `creator`) |
-| Parameters | id20_ (user-controlled), gauge_ (user-controlled), maxRecipients_ (user-controlled) |
+| Caller | Anyone |
+| Parameters | `id20_` (user-controlled), `gauge_` (user-controlled), `maxRecipients_` (user-controlled) |
 | Call chain | `→ Clones.clone → Campaign.initialize → PositionRegistry.registerCampaign → gauge.activate` |
-| State modified | `isCampaign[campaign]`, `_campaignsById20[id20]`, clone init state, registry `isCampaign` |
-| Value flow | None |
-| Reentrancy guard | no |
+| State modified | `isCampaign[campaign]`, `_campaignsById20[id20]`; clone: `initialized`, `id20`, `registry`, `gauge`, `maxRecipients`, `creator` |
+| Value flow | None (clone setup) |
+| Reentrancy guard | no (initialize path has no nonReentrant; gauge.activate external) |
 
 ### `CampaignFactory.createDeterministic()`
 
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external |
-| Caller | Anyone (becomes campaign `creator`) |
-| Parameters | id20_ (user-controlled), gauge_ (user-controlled), maxRecipients_ (user-controlled), salt (user-controlled) |
+| Caller | Anyone |
+| Parameters | `id20_`, `gauge_`, `maxRecipients_`, `salt` (all user-controlled) |
 | Call chain | `→ Clones.cloneDeterministic → Campaign.initialize → PositionRegistry.registerCampaign → gauge.activate` |
-| State modified | Same as `create`, address derived from salt |
+| State modified | Same as `create` at CREATE2 address |
 | Value flow | None |
 | Reentrancy guard | no |
 
-### `Campaign.deposit()` *(inherited from Vault)*
+### `Campaign.deposit()` *(inherited Vault)*
 
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external, nonReentrant |
-| Caller | Sponsor |
-| Parameters | amount (user-controlled) |
+| Caller | Sponsor (any address with Id20 + approval) |
+| Parameters | `amount` (user-controlled) |
 | Call chain | `→ id20.safeTransferFrom → PositionRegistry.mint → totalPrincipal +=` |
-| State modified | `totalPrincipal`, registry `_amountOf` / `_vaultOf` / `nextId`, ERC721 ownership |
+| State modified | `totalPrincipal`; registry `_amountOf`, `_vaultOf`, `nextId`, ERC721 ownership |
 | Value flow | Id20: sponsor → Campaign |
-| Reentrancy guard | yes |
-
-### `Campaign.withdraw()` *(inherited from Vault)*
-
-| Aspect | Detail |
-|--------|--------|
-| Visibility | external, nonReentrant |
-| Caller | Position NFT owner |
-| Parameters | tokenId (user-controlled), amount (user-controlled) |
-| Call chain | `→ PositionRegistry.reduceAmount → totalPrincipal -= → id20.safeTransfer → solvency check` |
-| State modified | `totalPrincipal`, registry position amount or burn |
-| Value flow | Id20: Campaign → sponsor |
 | Reentrancy guard | yes |
 
 ### `Campaign.claimGaugeRewards()`
@@ -85,11 +75,11 @@
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external, nonReentrant |
-| Caller | Anyone (keeper / user) |
+| Caller | Anyone (keeper / sponsor / creator) |
 | Parameters | none |
 | Call chain | `→ Id20Interactions._claimGaugeRewards → gauge.claim(this)` |
-| State modified | External gauge state; Campaign Id20 balance increases (no yield ledger write) |
-| Value flow | Id20 rewards: gauge → Campaign |
+| State modified | Id20 balance of Campaign increases; no principal / share storage writes |
+| Value flow | Id20: gauge → Campaign (surplus) |
 | Reentrancy guard | yes |
 
 ### `Campaign.claim(address recipient)`
@@ -97,57 +87,69 @@
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external, nonReentrant |
-| Caller | Anyone (permissionless settle) |
-| Parameters | `recipient` — address whose `shareOf` is paid out |
-| Call chain | `→ read and zero shareOf[recipient] → allocatedYield -= → Vault._transferAsset(recipient)` |
+| Caller | Anyone |
+| Parameters | `recipient` (user-controlled) |
+| Call chain | `→ zero shareOf[recipient] → allocatedYield -= → id20.safeTransfer(recipient)` |
 | State modified | `shareOf[recipient]`, `allocatedYield` |
-| Value flow | Id20: Campaign → recipient (never the caller) |
-| Event | `YieldClaimed(recipient, amount)` |
+| Value flow | Id20: Campaign → recipient (never caller) |
 | Reentrancy guard | yes |
 
 ---
 
 ## Role-Gated
 
-### `creator`
+### Creator
 
 #### `Campaign.allocateRewards()`
 
 | Aspect | Detail |
 |--------|--------|
 | Visibility | external, nonReentrant; `msg.sender == creator` |
-| Caller | Campaign creator (set at initialize; immutable) |
-| Parameters | recipients_ (user-controlled), amounts (user-controlled; `amounts[0]` unused) |
-| Call chain | `→ unallocatedYield → credit recipient shareOf balances → allocatedYield += available` |
-| State modified | `shareOf`, `allocatedYield` |
-| Events | `YieldAllocated(recipient, amount)` once per nonzero share credit |
-| Value flow | None (accounting only) |
+| Caller | Campaign creator (set at initialize) |
+| Parameters | `recipients_[]` (creator-provided), `amounts[]` (creator-provided; `amounts[0]` unused) |
+| Call chain | `→ unallocatedYield → shareOf[r] += → allocatedYield += available` |
+| State modified | `shareOf[*]`, `allocatedYield` |
+| Value flow | None (accounting only; Id20 stays in vault) |
 | Reentrancy guard | yes |
 
-### `onlyFactory`
+### Position owner (mPOS)
+
+#### `Campaign.withdraw()` *(inherited Vault)*
+
+| Aspect | Detail |
+|--------|--------|
+| Visibility | external, nonReentrant; `ownerOf(tokenId) == msg.sender` |
+| Caller | Current mPOS owner |
+| Parameters | `tokenId` (user-controlled), `amount` (user-controlled) |
+| Call chain | `→ registry.reduceAmount → totalPrincipal -= → id20.safeTransfer → solvency check` |
+| State modified | `totalPrincipal`; registry `_amountOf` / burn |
+| Value flow | Id20: Campaign → sponsor |
+| Reentrancy guard | yes |
+
+### Factory
 
 #### `PositionRegistry.registerCampaign()`
 
 | Aspect | Detail |
 |--------|--------|
-| Visibility | external, onlyFactory |
-| Caller | CampaignFactory (immutable `factory`) |
-| Parameters | campaign (protocol-derived from clone) |
+| Visibility | external, `onlyFactory` |
+| Caller | `CampaignFactory` during create |
+| Parameters | `campaign` (protocol-derived clone address) |
 | Call chain | `→ isCampaign[campaign] = true` |
 | State modified | `isCampaign` |
 | Value flow | None |
 | Reentrancy guard | no |
 
-### `onlyCampaign`
+### Campaign (registered vault)
 
 #### `PositionRegistry.mint()`
 
 | Aspect | Detail |
 |--------|--------|
-| Visibility | external, onlyCampaign |
+| Visibility | external, `onlyCampaign` |
 | Caller | Registered Campaign via `deposit` |
-| Parameters | to (protocol-derived sponsor), amount (user-controlled via deposit) |
-| Call chain | `→ _amountOf / _vaultOf write → _safeMint` |
+| Parameters | `to` (sponsor), `amount` (deposit amount) |
+| Call chain | `→ _safeMint → _amountOf / _vaultOf writes` |
 | State modified | `nextId`, `_amountOf`, `_vaultOf`, ERC721 |
 | Value flow | None (Id20 already pulled by Vault) |
 | Reentrancy guard | no |
@@ -156,19 +158,19 @@
 
 | Aspect | Detail |
 |--------|--------|
-| Visibility | external, onlyCampaign |
-| Caller | Owning Campaign via `withdraw` |
-| Parameters | tokenId (user-controlled), amount (user-controlled) |
-| Call chain | `→ WrongVault check → reduce or burn` |
-| State modified | `_amountOf`, optionally burn `_vaultOf` + ERC721 |
-| Value flow | None (Id20 sent by Vault after) |
+| Visibility | external, `onlyCampaign` |
+| Caller | Registered Campaign via `withdraw` |
+| Parameters | `tokenId`, `amount` |
+| Call chain | `→ reduce or burn position` |
+| State modified | `_amountOf`, `_vaultOf`, possibly burn |
+| Value flow | None |
 | Reentrancy guard | no |
 
 ---
 
 ## Admin-Only
 
-None. No `Ownable`, `AccessControl`, pause, or upgrade authority in scope.
+None. No `Ownable`, `AccessControl`, pause, or upgrade admin. Privileged surface is limited to per-campaign immutable `creator` and factory/campaign registry gates above.
 
 ---
 
@@ -178,10 +180,10 @@ None. No `Ownable`, `AccessControl`, pause, or upgrade authority in scope.
 
 | Aspect | Detail |
 |--------|--------|
-| Visibility | external; one-shot (`AlreadyInitialized` / `NotClone`) |
-| Caller | CampaignFactory in the same transaction as clone (permissionless if a clone were left uninitialized) |
-| Parameters | id20_, gauge_, maxRecipients_, creator_, registry_ (factory-provided) |
-| Call chain | `→ _setId20 → _setRegistry → _setGauge → _requireGaugeId20 → _activateGauge` |
+| Visibility | external; one-shot (`!initialized`); `NotClone` on implementation |
+| Caller | `CampaignFactory` in the same transaction as `create` / `createDeterministic` |
+| Parameters | `id20_`, `gauge_`, `maxRecipients_`, `creator_`, `registry_` (factory-provided; `creator_ = factory msg.sender`) |
+| Call chain | `→ _setId20 / _setRegistry / _setGauge → _requireGaugeId20 → _activateGauge` |
 | State modified | `initialized`, `id20`, `registry`, `gauge`, `maxRecipients`, `creator` |
 | Value flow | None |
 | Reentrancy guard | no |

@@ -64,7 +64,7 @@ Pre-audit and fuzzing artifacts for this package:
 | [`x-ray/entry-points.md`](./x-ray/entry-points.md) | Permissionless, role-gated, and initialization entry-point map |
 | [`x-ray/architecture.svg`](./x-ray/architecture.svg) | Architecture diagram (actors, factory, Campaign, registry, Id20 / gauge) |
 
-Latest x-ray snapshot: branch `main` @ `86b18c6` (2026-12-06). Regenerate after material contract changes so the report stays aligned with source.
+Latest x-ray snapshot: branch `main` @ `d71d362` (2026-12-09). Regenerate after material contract changes so the report stays aligned with source.
 
 ### fizz (stateful invariant fuzzing)
 
