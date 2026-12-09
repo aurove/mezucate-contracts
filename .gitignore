@@ -4,6 +4,20 @@ cache/
 out/
 broadcast/
 
+# Hardhat
+artifacts/
+typechain/
+node_modules/
+coverage/
+coverage.json
+.openzeppelin/
+
+# Deployments (commit testnet/mainnet for frontend; ignore local/hardhat)
+/deployments/*
+!/deployments/testnet/
+!/deployments/mainnet/
+!/deployments/.gitkeep
+
 # Dotenv
 .env
 .env.*
@@ -16,7 +30,6 @@ broadcast/
 
 # Coverage
 lcov.info
-coverage/
 slither_results.json
 
 # Fizz runtime (regenerable)

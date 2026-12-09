@@ -74,4 +74,55 @@ contract Id20InteractionsTest is Test {
         vm.expectRevert(Id20Interactions.NoGaugeRewards.selector);
         interactions.claimGaugeRewards();
     }
+
+    function test_GaugeClaimableFallsBackToAccountMetadataEarned() public {
+        interactions.setGauge(gauge);
+        interactions.activateGauge();
+
+        uint256 earned = 25 ether;
+        uint256 accrued = 99 ether;
+        token.mint(address(this), earned);
+        token.approve(address(gauge), earned);
+        gauge.fundClaimable(address(interactions), earned);
+        gauge.setAccruedReward(address(interactions), accrued);
+
+        assertEq(interactions.gaugeClaimable(), earned, "accountState path");
+
+        gauge.setRevertAccountState(true);
+        assertEq(interactions.gaugeClaimable(), earned, "legacy earned, not accruedReward");
+        assertTrue(accrued != earned, "distinct accrued vs earned");
+    }
+
+    function test_ClaimGaugeRewardsWorksWhenOnlyLegacyMetadataReadable() public {
+        interactions.setGauge(gauge);
+        interactions.activateGauge();
+
+        uint256 amount = 11 ether;
+        token.mint(address(this), amount);
+        token.approve(address(gauge), amount);
+        gauge.fundClaimable(address(interactions), amount);
+        gauge.setRevertAccountState(true);
+
+        uint256 claimed = interactions.claimGaugeRewards();
+        assertEq(claimed, amount);
+        assertEq(token.balanceOf(address(interactions)), amount);
+        assertEq(interactions.gaugeClaimable(), 0);
+    }
+
+    function test_GaugeClaimableReturnsZeroWhenBothViewsFail() public {
+        interactions.setGauge(gauge);
+        interactions.activateGauge();
+
+        token.mint(address(this), 5 ether);
+        token.approve(address(gauge), 5 ether);
+        gauge.fundClaimable(address(interactions), 5 ether);
+        gauge.setRevertAccountState(true);
+        gauge.setRevertAccountMetadata(true);
+
+        assertEq(interactions.gaugeClaimable(), 0);
+
+        vm.expectRevert(Id20Interactions.NoGaugeRewards.selector);
+        interactions.claimGaugeRewards();
+        assertEq(token.balanceOf(address(interactions)), 0, "soft-zero must not claim");
+    }
 }

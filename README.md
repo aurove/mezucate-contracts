@@ -14,7 +14,7 @@ CampaignFactory
 
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
 - **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
-- **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim
+- **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim. Claimable prefers `accountState.claimableReward` (mainnet) and falls back to legacy `accountMetadata.earned` (Mezo testnet), soft-returning `0` if both views fail (same dual-ABI pattern as Horizon `Vault.claimableRewards`)
 - **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims
 - **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
@@ -31,13 +31,41 @@ CampaignFactory
 ## Develop
 
 ```bash
+pnpm install --ignore-workspace
 forge build && forge test
+pnpm compile   # Hardhat artifacts + typechain (ethers-v6)
 ```
 
 ```bash
+# Foundry (optional campaign create via env)
 ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
   forge script script/DeployCampaign.s.sol --rpc-url $RPC --broadcast
 ```
+
+### Hardhat deploy (Mezo testnet / mainnet)
+
+Factory-only deploy: `CampaignFactory` (constructor also creates shared `PositionRegistry` + `Campaign` implementation). Campaign clones are created later from the dapp or a follow-up script.
+
+```bash
+cp .env.example .env   # set MEZO_*_RPC_URL and TESTNET_/MAINNET_PRIVATE_KEY
+
+pnpm deploy:testnet    # → deployments/testnet/
+pnpm deploy:mainnet    # → deployments/mainnet/
+pnpm verify:testnet    # Mezo Blockscout + Sourcify v2
+pnpm verify:mainnet
+```
+
+### Frontend integration artifacts
+
+After `pnpm compile` / `pnpm deploy:*`, the dapp can consume:
+
+| Path | Use |
+|------|-----|
+| `deployments/testnet/*.json` / `deployments/mainnet/*.json` | Addresses + ABIs (`CampaignFactory`, `PositionRegistry`, `CampaignImplementation`, ABI-only `Campaign`) |
+| `typechain/` | Typed ethers-v6 factories/contracts |
+| `artifacts/src/**/*.json` | Raw Hardhat artifacts (ABI + bytecode) |
+
+`deployments/testnet` and `deployments/mainnet` are committed so the Next.js app can import them without a local compile.
 
 Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `PositionRegistry`, `DeployCampaign`).
 
@@ -105,5 +133,7 @@ These x-ray and fizz artifacts are readiness / investigation aids. They are not 
 
 ## Tooling
 
-- solc `0.8.28`, EVM `cancun`, optimizer `200`, `via_ir`
+- solc `0.8.28`, EVM `cancun`, optimizer `200`, `via_ir` (Foundry + Hardhat lockstep)
 - forge-std `v1.16.1`, OpenZeppelin `v5.4.0`
+- Hardhat 2.x + `hardhat-deploy` for Mezo networks `testnet` (31611) / `mainnet` (31612)
+- TypeChain target `ethers-v6` → `typechain/`
