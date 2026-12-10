@@ -136,6 +136,7 @@ Notable suite commits: `de2b5a7` (initial suite), `b793a80` (allocate→claim SP
 | Initial assertion campaign | Medusa | ~500k calls | 81 passed, 0 failed — see [`fizz_data/report.md`](./fizz_data/report.md) |
 | Production #1 (pre SP-05 fix) | Medusa 5M + Echidna 500k | — | Medusa 79/2 (false-positive SP-05); fixed in `b793a80` |
 | Production #2 (post SP-05 fix) | Medusa 5M + Echidna 500k | — | **Medusa 81/0**; Echidna 1/38 (`campaign_claim_clamped` / SP-13 under Echidna sender model; not reproduced by Medusa) |
+| **IGN-05 refresh (2026-12-10)** | Medusa 1.4.1 | ~500k (`testLimit`) | **81/0** against permissionless `claim(recipient)`; see [`fizz_data/report.md`](./fizz_data/report.md) |
 
 Re-run (from this directory; keep `~/.local/bin` on `PATH` for Medusa):
 

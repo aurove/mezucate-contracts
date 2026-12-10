@@ -1,6 +1,6 @@
 # Fuzzing Suite Report
 
-> Historical snapshot: this report predates permissionless `claim(address recipient)`. Recorded runs need a fresh fuzz campaign before being treated as current.
+> **Current as of 2026-12-10.** Refresh run below covers permissionless `claim(address recipient)` (`Campaign.sol` @ `d71d362` and later). Prior banner about stale claim API is retired.
 
 ## Suite Overview
 - **Project**: Mezucate (Campaign sponsor vaults — shared mPOS PositionRegistry, amount-based allocateRewards, gauge claims)
@@ -8,6 +8,7 @@
 - **Contracts targeted**: Campaign, CampaignFactory, PositionRegistry, Vault (abstract via Campaign), Id20Interactions (abstract via Campaign)
 - **Total handlers**: 31 (29 primary CampaignHandler entry points, 2 secondary/dispatcher — `campaignFactory_secondary`, `positionRegistry_secondary`)
 - **Properties**: 83 implemented in `Properties.sol` (44 global, 39 function-specific); PROPERTIES.md also lists 2 skipped `[-]` (SP-38, SP-39)
+- **Claim API**: Handlers call `campaign.claim(recipient)` permissionlessly (`campaign_claim`, `campaign_claim_clamped`, allocate→claim round-trips).
 
 ## Coverage Results
 | Contract | Target | Achieved | Status |
@@ -32,18 +33,31 @@ Coverage source: Step 8 Cycle 1 (`fizz_data/coverage-targets.md`, `FUZZ_PROFILE=
 | CampaignFactory | `predictAddress` / view-only indexing edges | Not selected as fuzz entry points; create path covered via secondary dispatcher (including `createDeterministic`) |
 
 ## Campaign Results
+
+### Refresh — 2026-12-10 (IGN-05 / permissionless claim)
+- **Fuzzer**: Medusa **1.4.1**
+- **Source**: `Campaign.sol` includes permissionless `claim(recipient)` (`d71d362`); docs commit `3cec85b` at report update
+- **Profile**: `FOUNDRY_PROFILE=fuzz`; `medusa.json` defaults (`testLimit` 500000, workers 10, `assertionTesting` on, `propertyTesting` off)
+- **Duration**: ~1m33s fuzzing after ~23s crytic-compile
+- **Total calls**: ~514,183 (hit `testLimit` 500,000)
+- **Branches hit**: 3655
+- **Corpus size**: 267
+- **Violations found**: 0
+- **Test summary**: **81 assertion tests passed, 0 failed**
+- **Log**: `/tmp/mezucate-fuzz/medusa-ign05.log` (local); coverage HTML `fizz_data/corpus_medusa/coverage/coverage_report.html`
+- **Fork E2E**: deferred to IGN-11 (opt-in mainnet fork suite)
+
+### Prior recorded run (historical)
 - **Fuzzer used**: Medusa
 - **Duration**: ~90s of fuzzing (wrapper timeout 600s; stopped earlier on `testLimit`)
 - **Total calls**: ~506,659 (hit `testLimit` 500,000)
 - **Branches hit**: 3738
-- **Corpus size**: 224 (end of run); `call_sequences/` on disk ≈ 273 files across runs
-- **Violations found**: 0
+- **Corpus size**: 224 (end of run)
 - **Test summary**: 81 assertion tests passed, 0 failed
-- **Config notes**: `assertionTesting.enabled=true`; `propertyTesting.enabled=false` (void assert-style `property_*`); live log `fizz_data/corpus_medusa/medusa-run.log` / wrapper `fizz_data/logs_medusa/log-1796557844.log`
-- **test_results/**: empty (no violation JSON files)
+- **Note**: That run predated treating the suite as current for permissionless claim; superseded by the 2026-12-10 refresh above.
 
 ### Violation Details
-None. Earlier aborted runs produced harness false positives on GL-37 / GL-03 / GL-07 (aggregate free-profit, actor remapping on allocate, surplus ghost guard); those were fixed before this campaign and are **not** campaign violations.
+None on the 2026-12-10 refresh. Earlier aborted runs produced harness false positives on GL-37 / GL-03 / GL-07; those were fixed before production campaigns and are **not** campaign violations.
 
 **Foundry repro**: N/A — `FoundryTester.sol` has no `test_repro_*` bodies (no violations to replay).
 
