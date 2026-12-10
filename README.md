@@ -89,6 +89,20 @@ From the dapp package: `pnpm sync:contracts`.
 
 Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `PositionRegistry`, `DeployCampaign`).
 
+### Deployed Mezo testnet
+
+Factory wave on Matsnet (**chainId 31611**). Explorer: https://explorer.test.mezo.org
+
+| Contract | Address |
+|----------|---------|
+| CampaignFactory | [`0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A`](https://explorer.test.mezo.org/address/0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A) |
+| Campaign implementation | [`0x39B712922279D45ea09c90A6E662FE4Df5be8f76`](https://explorer.test.mezo.org/address/0x39B712922279D45ea09c90A6E662FE4Df5be8f76) |
+| PositionRegistry | [`0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6`](https://explorer.test.mezo.org/address/0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6) |
+
+Artifacts: `deployments/testnet/`. Mainnet `deployments/mainnet/` is reserved for the Month 3 Ignition milestone — production dApp stays on testnet until then.
+
+Ignition program evidence (roadmap, demo txs, application packet): [`../docs/ignition/`](../docs/ignition/README.md).
+
 ### Mainnet fork E2E (Earn → Id20 → Campaign)
 
 Opt-in Mezo mainnet fork suite under [`test/fork/`](./test/fork/): Aurove Ledger `depositErc20` (managed Earn tranche) → wrap to live avBTCm / avMEZOm → exercise a fresh mezucate `CampaignFactory` against live Id20 gauges.
