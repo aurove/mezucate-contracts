@@ -14,13 +14,20 @@
 
 ### Sponsor Flow
 
-`[create above]` → Id20 `approve(campaign)` → `Campaign.deposit(amount)`
+`[create above]` → (optional) BTC/MEZO Earn wrap **or** MUSD→Id20 CL swap to wallet → Id20 `approve(campaign)` → `Campaign.deposit(amount)` → mPOS
 ├─→ `Campaign.withdraw(tokenId, amount)`  ◄── caller owns mPOS; `vaultOf == campaign`; post-balance ≥ floor
 └─→ mPOS `transferFrom` / `safeTransferFrom`  ◄── moves withdraw rights; vault `totalPrincipal` unchanged
 
+### Donate Flow (unsolicited Id20)
+
+Anyone → (BTC/MEZO) Ledger `depositErc20` → wrap ERC-1155 → Id20 `transfer(campaign, amount)`
+**or** Mezo CL `exactInput(Single)` with `recipient = campaign` (e.g. MUSD → Id20)
+→ raises `accruedYield` / `unallocatedYield` (balance − `totalPrincipal`); **no** mPOS minted; **not** withdrawable as principal
+→ then same Yield Flow as gauge surplus
+
 ### Yield Flow
 
-`[deposit above]` → (optional) `Anyone.claimGaugeRewards()`  ◄── gauge `claimableReward > 0`
+`[deposit above]` and/or `[donate above]` → (optional) `Anyone.claimGaugeRewards()`  ◄── gauge `claimableReward > 0`
 → `Creator.allocateRewards(recipients, amounts)`  ◄── `unallocatedYield > 0`; ballot length valid
 → `Anyone.claim(recipient)`  ◄── `shareOf[recipient] > 0`; Id20 paid to recipient
 

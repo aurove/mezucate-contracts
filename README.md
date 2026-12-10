@@ -30,7 +30,7 @@ CampaignFactory
 
 ### Product trust boundaries
 
-- **Donation-sensitive surplus (intentional):** Accrued yield is `Id20.balanceOf(campaign) - totalPrincipal`. Any unsolicited Id20 transfer into a campaign increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
+- **Donation-sensitive surplus (intentional):** Accrued yield is `Id20.balanceOf(campaign) - totalPrincipal`. Any unsolicited Id20 transfer into a campaign increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
 - **Permissionless create:** Factory `create` is open; the on-chain `creator` is the factory caller. Off-chain campaign names/descriptions are free-form and do not prove affiliation with a Mezo/Aurove project.
 - **Claims:** `claim(recipient)` is permissionless but always pays Id20 to `recipient` (never the caller).
 
