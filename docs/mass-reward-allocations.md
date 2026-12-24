@@ -1,0 +1,174 @@
+# Mass reward allocations (Merkle rounds)
+
+Production design for Mezucate Campaign mass seats, plus migration from the ballot `allocateRewards` / `shareOf` model.
+
+## Goals
+
+- Lift the practical 1–64 `maxRecipients` seat cap for weekly contribution rewards.
+- Keep solvency: reserved yield stays behind `_solvencyFloor` (`totalPrincipal + allocatedYield`).
+- Use OpenZeppelin Merkle patterns only (no custom crypto).
+- Grandfather existing `shareOf` balances and keep Growth on `allocateRewards`.
+
+## Architecture
+
+Merkle rounds are **embedded in Campaign**, not a parallel distributor. Publishing a round reserves `totalAmount` into `allocatedYield` the same way `allocateRewards` does. Claims decrement the floor and transfer Id20 to the leaf account.
+
+```
+Accepted proofs + off-chain seat cap
+        │
+        ▼
+ StandardMerkleTree (off-chain)
+        │  root + total
+        ▼
+ creator.publishMerkleRound(root, total)
+        │  allocatedYield += total
+        │  roundId = merkleRoundCount++
+        ▼
+ anyone.claimMerkle(roundId, index, account, amount, proof)
+        │  bitmap + allocatedYield -= amount
+        ▼
+ Id20 → account
+```
+
+### Why not a separate MerkleDistributor?
+
+EIP-1167 clones are not upgradeable (`CampaignFactory.implementation` is immutable). A standalone distributor would still need Campaign to release unallocated yield and keep `allocatedYield` in sync across contracts. Embedding keeps one custody and solvency boundary.
+
+### Why keep `allocateRewards`?
+
+- Existing Matsnet clones never get Merkle logic (immutable impl).
+- Growth’s proportional ballot stays under 64 seats for this release.
+- Recipients with unclaimed `shareOf` continue to use permissionless `claim(recipient)`.
+
+## Leaf format
+
+OpenZeppelin `StandardMerkleTree` with value types:
+
+```
+["uint256", "address", "uint256"]  // (index, account, amount)
+```
+
+On-chain leaf (double-hashed, second-preimage safe):
+
+```solidity
+bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
+```
+
+Verifier: OpenZeppelin `MerkleProof.verify(proof, root, leaf)`.
+
+Claim tracking: OpenZeppelin `BitMaps.BitMap` keyed by leaf `index` per `roundId`.
+
+`index` is the application leaf index assigned when the tree is built (`0..n-1`), not the sorted tree position. Duplicate accounts in one round are allowed only as distinct indices; the dapp builder rejects duplicates.
+
+## On-chain API
+
+```solidity
+struct MerkleRound {
+    bytes32 root;
+    uint256 total;    // reserved at publish
+    uint256 claimed;  // running sum paid
+    bool active;
+}
+
+function publishMerkleRound(bytes32 root, uint256 totalAmount) external returns (uint256 roundId);
+function claimMerkle(
+    uint256 roundId,
+    uint256 index,
+    address account,
+    uint256 amount,
+    bytes32[] calldata proof
+) external returns (uint256);
+function isMerkleClaimed(uint256 roundId, uint256 index) external view returns (bool);
+function merkleRoundCount() external view returns (uint256);
+```
+
+### `publishMerkleRound`
+
+- Caller must be `creator`.
+- `root != 0`, `totalAmount > 0`, `totalAmount <= unallocatedYield()`.
+- Assigns the next `roundId` from `merkleRoundCount`.
+- Sets round; `allocatedYield += totalAmount`.
+- Emits `MerkleRoundPublished(roundId, root, totalAmount)`.
+- Rounds are immutable. A wrong root is corrected by publishing a new round after reclaiming the unused remainder (see reclaim).
+
+### `claimMerkle`
+
+- Permissionless; Id20 always paid to `account` (never `msg.sender`).
+- Round must be `active`; leaf must verify; index must be unclaimed.
+- `round.claimed + amount` must not exceed `round.total`.
+- Marks bitmap; `round.claimed += amount`; `allocatedYield -= amount`; transfers.
+- Emits `MerkleClaimed(roundId, index, account, amount)`.
+- Protected by existing `nonReentrant`. Checks-effects-interactions: state updates precede the transfer.
+
+### `reclaimMerkleRemainder`
+
+- Creator-only.
+- After publish, unclaimed reserved yield stays locked until claimed or reclaimed.
+- `reclaimMerkleRemainder(roundId)` returns `total - claimed` to unallocated yield by decreasing `allocatedYield`, then deactivates the round so remaining proofs cannot pay.
+- Use when a round was published with the wrong tree, or leftover dust should be reallocated.
+
+### Limited seats
+
+Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 1024`, still overridable per campaign later). On-chain only verifies the committed root and reserved total. `maxRecipients` continues to cap the ballot path only.
+
+## Threat notes
+
+| Risk | Mitigation |
+|------|------------|
+| Second-preimage / leaf injection | Double-hash + typed `abi.encode(index, account, amount)` |
+| Double claim | Per-round bitmap on `index` |
+| Claim pays caller | Transfer always to leaf `account` |
+| Root update griefing | Rounds immutable; reclaim + new round to correct |
+| Over-reservation | `totalAmount <= unallocatedYield()` at publish |
+| Under-reservation / inflated leaves | Claims revert once `claimed + amount > total` |
+| Solvency breach | Same floor as `shareOf`; withdraw reverts if `balance < TP + AY` |
+| Unauthorized publish / reclaim | `OnlyCreator` |
+| Reentrancy | `nonReentrant` + CEI |
+| Off-chain proof store tampering | Persist API requires creator signature, on-chain root/total match, and a valid proof for every stored leaf; claims still verify on-chain |
+
+## Migration
+
+### Existing clones (pre-Merkle factory)
+
+1. Recipients claim remaining `shareOf` via `claim(recipient)`.
+2. Creators who need mass seats deploy a **new** campaign on a **new** `CampaignFactory` (Merkle-capable impl).
+3. Point off-chain meta / proof workflow at the new campaign address.
+4. No in-place EIP-1167 upgrade path.
+
+### New factory deploy
+
+1. Deploy updated `CampaignFactory` (constructor deploys new `Campaign` impl).
+2. Record addresses under `deployments/{testnet,mainnet}/`.
+3. `pnpm sync:dapp-registry` → dapp ABI includes Merkle selectors.
+4. Document prior factory as legacy (ballot-only clones). Dapp probes `merkleRoundCount()` and falls back to `allocateRewards` on legacy clones.
+
+### Data
+
+- Do **not** rewrite `contribution_proofs`.
+- Add `allocation_rounds` + `allocation_leaves` (dapp Postgres).
+- Event index: `MerkleRoundPublished` / `MerkleClaimed` for Claims discovery.
+
+### Rollback
+
+- Stop publishing Merkle rounds; ballot path still works on new campaigns.
+- Unused new factory can be abandoned; legacy factory campaigns unaffected.
+- DB round tables are additive; dropping them does not break proofs.
+
+### Checklist
+
+See [`../scripts/migrate-campaign-to-merkle.md`](../scripts/migrate-campaign-to-merkle.md).
+
+## Off-chain / dapp
+
+- Tree builder: `@openzeppelin/merkle-tree` `StandardMerkleTree` matching leaf types above.
+- Creator UI: Select → Split → `publishMerkleRound` on Merkle-capable campaigns; ballot path on legacy clones.
+- Claim UI: fetch unclaimed leaves + proofs → `claimMerkle`; keep `shareOf` claims.
+- Claims list discovers both `YieldAllocated`/`shareOf` and Merkle leaves.
+- Persist round: creator-signed POST after on-chain publish; server re-reads `merkleRounds(roundId)`.
+- Growth: remains on `allocateRewards` for this release.
+
+## Testing
+
+- Foundry `CampaignMerkle.t.sol`: happy path, invalid proof, double claim, solvency, coexistence with ballot, over-claim vs reserved total, reclaim, many leaves.
+- Full `forge test` (non-fork) must stay green.
+- Leaf-parity TS helper against a known fixture root.
