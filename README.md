@@ -15,7 +15,7 @@ CampaignFactory
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
 - **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim. Claimable prefers `accountState.claimableReward` (mainnet) and falls back to legacy `accountMetadata.earned` (Mezo testnet), soft-returning `0` if both views fail (same dual-ABI pattern as Horizon `Vault.claimableRewards`)
-- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims
+- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims, plus Merkle rounds for mass seats (`docs/mass-reward-allocations.md`)
 - **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
 - **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
 - Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
@@ -27,6 +27,7 @@ CampaignFactory
   - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
   - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
   - each nonzero credit emits `YieldAllocated(recipient, amount)`; anyone may call permissionless `claim(recipient)` to pull that address’s full recorded `shareOf` (Id20 always paid to `recipient`), emitting `YieldClaimed(recipient, amount)`
+  - creator `publishMerkleRound(root, totalAmount)` reserves yield for an OZ StandardMerkleTree of `(index, account, amount)` leaves; anyone may `claimMerkle` with a proof (pays `account`); creator may `reclaimMerkleRemainder` to unlock unclaimed reserved yield and deactivate the round. Design: [`docs/mass-reward-allocations.md`](./docs/mass-reward-allocations.md)
 
 ### Product trust boundaries
 
