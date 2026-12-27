@@ -10,8 +10,8 @@ import {Vault} from "../../src/interfaces/Vault.sol";
 contract VaultHarness is Vault {
     uint256 public reserved;
 
-    function setId20(IERC20 id20_) external {
-        _setId20(id20_);
+    function setAsset(IERC20 asset_) external {
+        _setAsset(asset_);
     }
 
     function setRegistry(IPositionRegistry registry_) external {

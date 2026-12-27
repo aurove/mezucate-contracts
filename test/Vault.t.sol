@@ -9,10 +9,11 @@ import {IPositionRegistry} from "../src/interfaces/IPositionRegistry.sol";
 import {PositionRegistry} from "../src/PositionRegistry.sol";
 import {Vault} from "../src/interfaces/Vault.sol";
 import {VaultHarness} from "./harness/VaultHarness.sol";
-import {MockId20} from "./mocks/MockId20.sol";
+import {FeeOnTransferERC20} from "./mocks/FeeOnTransferERC20.sol";
+import {MockERC20} from "./mocks/MockERC20.sol";
 
 contract VaultTest is Test {
-    MockId20 internal token;
+    MockERC20 internal token;
     PositionRegistry internal registry;
     VaultHarness internal vault;
 
@@ -20,11 +21,11 @@ contract VaultTest is Test {
     address internal bob = makeAddr("bob");
 
     function setUp() public {
-        token = new MockId20();
+        token = new MockERC20();
         // This test contract acts as the factory for registry registration.
         registry = new PositionRegistry(address(this));
         vault = new VaultHarness();
-        vault.setId20(token);
+        vault.setAsset(token);
         vault.setRegistry(registry);
         registry.registerCampaign(address(vault));
 
@@ -37,17 +38,17 @@ contract VaultTest is Test {
         token.approve(address(vault), type(uint256).max);
     }
 
-    function test_SetId20AndRegistryRejectZero() public {
+    function test_SetAssetAndRegistryRejectZero() public {
         VaultHarness fresh = new VaultHarness();
         vm.expectRevert(Vault.ZeroAddress.selector);
-        fresh.setId20(IERC20(address(0)));
+        fresh.setAsset(IERC20(address(0)));
 
         vm.expectRevert(Vault.ZeroAddress.selector);
         fresh.setRegistry(IPositionRegistry(address(0)));
 
-        fresh.setId20(token);
+        fresh.setAsset(token);
         fresh.setRegistry(registry);
-        assertEq(address(fresh.id20()), address(token));
+        assertEq(address(fresh.asset()), address(token));
         assertEq(address(fresh.registry()), address(registry));
     }
 
@@ -161,10 +162,80 @@ contract VaultTest is Test {
         assertEq(vault.totalPrincipal(), 50 ether);
     }
 
-    function test_TransferAssetMovesId20() public {
+    function test_TransferAssetMovesErc20() public {
         token.mint(address(vault), 7 ether);
         vault.transferAsset(bob, 7 ether);
         assertEq(token.balanceOf(bob), 1_000 ether + 7 ether);
         assertEq(token.balanceOf(address(vault)), 0);
+    }
+
+    function test_DonateCreditsReceivedSurplusWithoutMintingPrincipal() public {
+        token.mint(alice, 40 ether);
+        vm.prank(alice);
+        token.approve(address(vault), 40 ether);
+
+        vm.prank(alice);
+        uint256 received = vault.donate(40 ether);
+
+        assertEq(received, 40 ether);
+        assertEq(token.balanceOf(address(vault)), 40 ether);
+        assertEq(vault.totalPrincipal(), 0);
+        assertEq(vault.accruedYield(), 40 ether);
+    }
+
+    function test_DonateRejectsZero() public {
+        vm.expectRevert(Vault.ZeroAmount.selector);
+        vm.prank(alice);
+        vault.donate(0);
+    }
+
+    function test_DepositAndDonateCreditFeeOnTransferReceipts() public {
+        FeeOnTransferERC20 feeToken = new FeeOnTransferERC20(1_000); // 10%
+        VaultHarness feeVault = new VaultHarness();
+        feeVault.setAsset(feeToken);
+        feeVault.setRegistry(registry);
+        registry.registerCampaign(address(feeVault));
+
+        feeToken.mint(alice, 200 ether);
+        vm.prank(alice);
+        feeToken.approve(address(feeVault), type(uint256).max);
+
+        vm.prank(alice);
+        uint256 tokenId = feeVault.deposit(100 ether);
+
+        // 10% fee: vault receives 90, principal books 90.
+        assertEq(feeToken.balanceOf(address(feeVault)), 90 ether);
+        assertEq(registry.amountOf(tokenId), 90 ether);
+        assertEq(feeVault.totalPrincipal(), 90 ether);
+        assertEq(feeVault.accruedYield(), 0);
+
+        vm.prank(alice);
+        uint256 donated = feeVault.donate(100 ether);
+
+        assertEq(donated, 90 ether);
+        assertEq(feeToken.balanceOf(address(feeVault)), 180 ether);
+        assertEq(feeVault.totalPrincipal(), 90 ether);
+        assertEq(feeVault.accruedYield(), 90 ether);
+
+        vm.prank(alice);
+        feeVault.withdraw(tokenId, 90 ether);
+        assertEq(feeVault.totalPrincipal(), 0);
+        assertEq(feeToken.balanceOf(address(feeVault)), 90 ether);
+    }
+
+    function test_DonateRevertsWhenFeeConsumesEntireTransfer() public {
+        FeeOnTransferERC20 feeToken = new FeeOnTransferERC20(10_000); // 100%
+        VaultHarness feeVault = new VaultHarness();
+        feeVault.setAsset(feeToken);
+        feeVault.setRegistry(registry);
+        registry.registerCampaign(address(feeVault));
+
+        feeToken.mint(alice, 10 ether);
+        vm.prank(alice);
+        feeToken.approve(address(feeVault), 10 ether);
+
+        vm.expectRevert(Vault.ZeroAmount.selector);
+        vm.prank(alice);
+        feeVault.donate(10 ether);
     }
 }

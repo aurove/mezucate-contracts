@@ -484,7 +484,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         }
     }
 
-    /// @notice GL-40: campaign Id20 custody explained by ghosts (exploratory)
+    /// @notice GL-40: campaign ERC-20 custody explained by ghosts (exploratory)
     /// @dev Per-actor held checks are unsafe under mPOS transfers; custody identity is the signal.
     function property_flashNoExtraValue() public {
         eq(

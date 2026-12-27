@@ -113,7 +113,7 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 
 - **Creator discretionary allocation** &nbsp;[[G-5](invariants.md#g-5), [I-5](invariants.md#i-5), [X-3](invariants.md#x-3)] — `allocateRewards` (`Campaign.sol:113-160`) assigns 100% of `unallocatedYield` with index-0 remainder and allowed duplicates; worth tracing ballot edge cases and donated surplus paths.
 
-- **Donation-inflated surplus** &nbsp;[[X-3](invariants.md#x-3), [I-5](invariants.md#i-5)] — `accruedYield` reads raw `balanceOf` (`Vault.sol:46-52`); worth confirming product intent that non-deposit Id20 is creator-allocatable.
+- **Donation-inflated surplus** &nbsp;[[X-3](invariants.md#x-3), [I-5](invariants.md#i-5)] — `accruedYield` reads raw `balanceOf` (`Vault.sol:46-52`); worth confirming product intent that non-deposit ERC-20 is creator-allocatable.
 
 - **Solvency floor vs allocated yield** &nbsp;[[X-2](invariants.md#x-2), [E-1](invariants.md#e-1), [G-14](invariants.md#g-14)] — Withdraw checks `balance ≥ totalPrincipal + allocatedYield` (`Campaign.sol:178-180`, `Vault.sol:91-93`); worth confirming claim and withdraw ordering under concurrent surplus.
 
@@ -153,9 +153,9 @@ See [entry-points.md](entry-points.md) for the full permissionless entry point m
 
 **Dependency Risk Map:**
 
-> **Id20 (Aurove)** — via `Vault.deposit/withdraw/claim`
-> - Assumes: standard ERC20 transfer amounts; SafeERC20 used
-> - Validates: non-zero address at init; no fee-on-transfer / rebase checks
+> **ERC-20 asset (Campaign Id20)** — via `Vault.deposit/withdraw/donate/claim`
+> - Assumes: SafeERC20 transfers; Vault credits tokens actually received
+> - Validates: non-zero address at init; fee-on-transfer receipts booked from balance delta
 > - Mutability: external protocol (upgradeable/governed outside this repo)
 > - On failure: transfers revert → user ops revert
 

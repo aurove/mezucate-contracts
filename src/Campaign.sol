@@ -88,7 +88,7 @@ contract Campaign is Vault, Id20Interactions {
         }
 
         initialized = true;
-        _setId20(id20_);
+        _setAsset(id20_);
         _setRegistry(registry_);
         _setGauge(gauge_);
         _requireGaugeId20(address(id20_));
@@ -97,6 +97,11 @@ contract Campaign is Vault, Id20Interactions {
         _activateGauge();
 
         emit Initialized(address(id20_), address(gauge_), creator_);
+    }
+
+    /// @notice Campaign Id20 token wired as Vault {asset}.
+    function id20() public view returns (IERC20) {
+        return asset;
     }
 
     /// @notice Surplus not yet reserved by Merkle rounds.

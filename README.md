@@ -8,12 +8,12 @@ Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign cl
 CampaignFactory
 ├── PositionRegistry (shared ERC721 mPOS — principal source of truth)
 └── Campaign clones (per Id20 + gauge; creator = factory caller)
-    ├── Vault (Id20 custody + totalPrincipal; mint/reduce via registry)
+    ├── Vault (ERC-20 custody + totalPrincipal; mint/reduce via registry)
     └── Id20Interactions (abstract gauge read/write)
 ```
 
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
-- **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
+- **`Vault`**: generic ERC-20 custody. Pulls `asset` on `deposit` (mints NFT) and `donate` (surplus only); `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`. Campaign wires its Id20 into Vault `asset` and exposes `id20()` for that token.
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim. Claimable prefers `accountState.claimableReward` (mainnet) and falls back to legacy `accountMetadata.earned` (Mezo testnet), soft-returning `0` if both views fail (same dual-ABI pattern as Horizon `Vault.claimableRewards`)
 - **`Campaign`**: EIP-1167 clone extending both; Merkle rounds for mass seats (`docs/mass-reward-allocations.md`). Pre-Merkle clones keep ballot `allocateRewards` / `shareOf` / `claim`.
 - **`creator`**: factory `create` / `createDeterministic` caller; sole Merkle publisher
@@ -26,7 +26,7 @@ CampaignFactory
 
 ### Product trust boundaries
 
-- **Donation-sensitive surplus (intentional):** Accrued yield is `Id20.balanceOf(campaign) - totalPrincipal`. Any unsolicited Id20 transfer into a campaign increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
+- **Donation-sensitive surplus (intentional):** Accrued yield is `asset.balanceOf(vault) - totalPrincipal`. Any unsolicited ERC-20 transfer into a vault increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. `deposit` and `donate` credit tokens actually received, so a fee-on-transfer ERC-20 cannot book more principal or surplus than the vault holds. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
 - **Permissionless create:** Factory `create` is open; the on-chain `creator` is the factory caller. Off-chain campaign names/descriptions are free-form and do not prove affiliation with a Mezo/Aurove project.
 - **Claims:** `claimMerkle` is permissionless but always pays Id20 to the leaf `account` (never the caller). Legacy clones still use permissionless `claim(recipient)`.
 

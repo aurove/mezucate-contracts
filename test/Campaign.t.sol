@@ -41,6 +41,8 @@ contract CampaignTest is Test {
         assertTrue(gauge.activatedOf(address(campaign)));
         assertEq(campaign.creator(), address(this));
         assertEq(address(campaign.registry()), address(factory.registry()));
+        assertEq(address(campaign.asset()), address(token));
+        assertEq(address(campaign.id20()), address(token));
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);

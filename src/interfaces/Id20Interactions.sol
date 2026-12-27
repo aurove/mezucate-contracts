@@ -24,7 +24,7 @@ interface ILegacyId20Gauge {
 
 /// @title Id20Interactions
 /// @notice Abstract Id20 gauge read/write surface for Campaign-style contracts.
-/// @dev Vault stays responsible for Id20 ERC20 principal I/O. This layer owns gauge
+/// @dev Vault stays responsible for ERC-20 principal I/O. This layer owns gauge
 ///      wiring: match checks, activation, claimable reads, and reward claims.
 abstract contract Id20Interactions {
     /// @notice Id20 gauge that indexes rewards for this contract.
