@@ -13,27 +13,24 @@ abstract contract CampaignFactoryHandler is Properties {
 
     // ――――――――――――――――――――――――― Clamped ――――――――――――――――――――――――――
 
-    function campaignFactory_secondary(uint8 selector, uint256 actorSeed, uint256 maxRecipients_)
-        public
-    {
+    function campaignFactory_secondary(uint8 selector, uint256 actorSeed) public {
         selector = uint8(selector % 2);
         setCurrentActor(actorSeed);
-        maxRecipients_ = clampBetween(maxRecipients_, 1, 8);
         if (selector == 0) {
-            _campaignFactory_create(maxRecipients_);
+            _campaignFactory_create();
         } else {
-            bytes32 salt = bytes32(uint256(actorSeed) ^ uint256(maxRecipients_) << 128);
-            _campaignFactory_createDeterministic(maxRecipients_, salt);
+            bytes32 salt = bytes32(uint256(actorSeed));
+            _campaignFactory_createDeterministic(salt);
         }
     }
 
     // ―――――――――――――――――――――――― Unclamped ―――――――――――――――――――――――――
 
-    function _campaignFactory_create(uint256 maxRecipients_) internal {
+    function _campaignFactory_create() internal {
         address caller = actor;
         snapshotBefore();
         vm.prank(caller);
-        address created = factory.create(token, IId20Gauge(address(gauge)), maxRecipients_);
+        address created = factory.create(token, IId20Gauge(address(gauge)));
         snapshotAfter();
 
         knownCampaigns.add(created);
@@ -41,7 +38,7 @@ abstract contract CampaignFactoryHandler is Properties {
         property_allocatedYieldDirection(0);
     }
 
-    function _campaignFactory_createDeterministic(uint256 maxRecipients_, bytes32 salt) internal {
+    function _campaignFactory_createDeterministic(bytes32 salt) internal {
         address caller = actor;
         // Skip if salt already used (cloneDeterministic reverts)
         address predicted = factory.predictAddress(salt);
@@ -49,8 +46,7 @@ abstract contract CampaignFactoryHandler is Properties {
 
         snapshotBefore();
         vm.prank(caller);
-        address created =
-            factory.createDeterministic(token, IId20Gauge(address(gauge)), maxRecipients_, salt);
+        address created = factory.createDeterministic(token, IId20Gauge(address(gauge)), salt);
         snapshotAfter();
 
         knownCampaigns.add(created);

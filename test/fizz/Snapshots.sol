@@ -17,13 +17,11 @@ abstract contract Snapshots is Base {
         uint256 nextId;
         uint256 campaignsCount;
         bool initialized;
-        uint256 maxRecipients;
+        uint256 merkleRoundCount;
         uint256 positionAmount;
         address positionVault;
         address positionOwner;
         bool positionExists;
-        // shareOf for actors[0..2]
-        uint256[3] shareOfActor;
         uint256 ghostDeposited;
         uint256 ghostWithdrawn;
         uint256 ghostClaimedYield;
@@ -61,7 +59,7 @@ abstract contract Snapshots is Base {
         state.nextId = registry.nextId();
         state.campaignsCount = factory.campaignsCount(address(token));
         state.initialized = campaign.initialized();
-        state.maxRecipients = campaign.maxRecipients();
+        state.merkleRoundCount = campaign.merkleRoundCount();
 
         if (snapshotTokenId != 0) {
             (bool ok,) =
@@ -81,15 +79,6 @@ abstract contract Snapshots is Base {
             state.positionAmount = 0;
             state.positionVault = address(0);
             state.positionOwner = address(0);
-        }
-
-        uint256 nActors = actors.length < 3 ? actors.length : 3;
-        for (uint256 i; i < 3; i++) {
-            if (i < nActors) {
-                state.shareOfActor[i] = campaign.shareOf(actors[i]);
-            } else {
-                state.shareOfActor[i] = 0;
-            }
         }
 
         state.ghostDeposited = ghosts.deposited;

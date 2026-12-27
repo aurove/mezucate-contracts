@@ -7,7 +7,7 @@ Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign cl
 ```
 CampaignFactory
 ├── PositionRegistry (shared ERC721 mPOS — principal source of truth)
-└── Campaign clones (per Id20 + maxRecipients; creator = factory caller)
+└── Campaign clones (per Id20 + gauge; creator = factory caller)
     ├── Vault (Id20 custody + totalPrincipal; mint/reduce via registry)
     └── Id20Interactions (abstract gauge read/write)
 ```
@@ -15,25 +15,20 @@ CampaignFactory
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
 - **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim. Claimable prefers `accountState.claimableReward` (mainnet) and falls back to legacy `accountMetadata.earned` (Mezo testnet), soft-returning `0` if both views fail (same dual-ABI pattern as Horizon `Vault.claimableRewards`)
-- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims, plus Merkle rounds for mass seats (`docs/mass-reward-allocations.md`)
-- **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
-- **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
+- **`Campaign`**: EIP-1167 clone extending both; Merkle rounds for mass seats (`docs/mass-reward-allocations.md`). Pre-Merkle clones keep ballot `allocateRewards` / `shareOf` / `claim`.
+- **`creator`**: factory `create` / `createDeterministic` caller; sole Merkle publisher
 - Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this campaign's gauge accrual into the vault
 - Yield flow:
-  - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** to recipient balances (may repeat as new surplus arrives)
-  - `shareOf(recipient)` accumulates across allocations and is independent of epoch
-  - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
-  - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
-  - each nonzero credit emits `YieldAllocated(recipient, amount)`; anyone may call permissionless `claim(recipient)` to pull that address’s full recorded `shareOf` (Id20 always paid to `recipient`), emitting `YieldClaimed(recipient, amount)`
   - creator `publishMerkleRound(root, totalAmount)` reserves yield for an OZ StandardMerkleTree of `(index, account, amount)` leaves; anyone may `claimMerkle` with a proof (pays `account`); creator may `reclaimMerkleRemainder` to unlock unclaimed reserved yield and deactivate the round. Design: [`docs/mass-reward-allocations.md`](./docs/mass-reward-allocations.md)
+  - Existing Matsnet clones are immutable; leftover `shareOf` is claimed with the legacy ABI against those addresses.
 
 ### Product trust boundaries
 
 - **Donation-sensitive surplus (intentional):** Accrued yield is `Id20.balanceOf(campaign) - totalPrincipal`. Any unsolicited Id20 transfer into a campaign increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
 - **Permissionless create:** Factory `create` is open; the on-chain `creator` is the factory caller. Off-chain campaign names/descriptions are free-form and do not prove affiliation with a Mezo/Aurove project.
-- **Claims:** `claim(recipient)` is permissionless but always pays Id20 to `recipient` (never the caller).
+- **Claims:** `claimMerkle` is permissionless but always pays Id20 to the leaf `account` (never the caller). Legacy clones still use permissionless `claim(recipient)`.
 
 ## Develop
 
@@ -45,7 +40,7 @@ pnpm compile   # Hardhat artifacts + typechain (ethers-v6)
 
 ```bash
 # Foundry (optional campaign create via env)
-ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
+ID20=0x… ID20_GAUGE=0x… \
   forge script script/DeployCampaign.s.sol --rpc-url $RPC --broadcast
 ```
 

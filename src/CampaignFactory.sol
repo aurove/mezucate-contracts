@@ -31,7 +31,6 @@ contract CampaignFactory {
         address indexed campaign,
         address indexed id20,
         address indexed gauge,
-        uint256 maxRecipients,
         address creator,
         bytes32 salt
     );
@@ -56,45 +55,37 @@ contract CampaignFactory {
         return implementation.predictDeterministicAddress(salt, address(this));
     }
 
-    /// @notice Deploy a new campaign with `maxRecipients_`; caller becomes `creator`.
-    function create(IERC20 id20_, IId20Gauge gauge_, uint256 maxRecipients_)
-        external
-        returns (address campaign)
-    {
+    /// @notice Deploy a new campaign; caller becomes `creator`.
+    function create(IERC20 id20_, IId20Gauge gauge_) external returns (address campaign) {
         campaign = implementation.clone();
-        _initializeAndIndex(campaign, id20_, gauge_, maxRecipients_, bytes32(0));
+        _initializeAndIndex(campaign, id20_, gauge_, bytes32(0));
     }
 
     /// @notice Deploy a new campaign at a CREATE2 address derived from `salt`.
-    function createDeterministic(
-        IERC20 id20_,
-        IId20Gauge gauge_,
-        uint256 maxRecipients_,
-        bytes32 salt
-    ) external returns (address campaign) {
+    function createDeterministic(IERC20 id20_, IId20Gauge gauge_, bytes32 salt)
+        external
+        returns (address campaign)
+    {
         campaign = implementation.cloneDeterministic(salt);
-        _initializeAndIndex(campaign, id20_, gauge_, maxRecipients_, salt);
+        _initializeAndIndex(campaign, id20_, gauge_, salt);
     }
 
     function _initializeAndIndex(
         address campaign,
         IERC20 id20_,
         IId20Gauge gauge_,
-        uint256 maxRecipients_,
         bytes32 salt
     ) private {
         if (address(id20_) == address(0) || address(gauge_) == address(0)) {
             revert ZeroAddress();
         }
 
-        Campaign(campaign).initialize(id20_, gauge_, maxRecipients_, msg.sender, registry);
+        Campaign(campaign).initialize(id20_, gauge_, msg.sender, registry);
         registry.registerCampaign(campaign);
 
         isCampaign[campaign] = true;
         _campaignsById20[address(id20_)].push(campaign);
 
-        emit CampaignCreated(
-            campaign, address(id20_), address(gauge_), maxRecipients_, msg.sender, salt
-        );
+        emit CampaignCreated(campaign, address(id20_), address(gauge_), msg.sender, salt);
     }
 }

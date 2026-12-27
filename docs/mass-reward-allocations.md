@@ -7,11 +7,11 @@ Production design for Mezucate Campaign mass seats, plus migration from the ball
 - Lift the practical 1–64 `maxRecipients` seat cap for weekly contribution rewards.
 - Keep solvency: reserved yield stays behind `_solvencyFloor` (`totalPrincipal + allocatedYield`).
 - Use OpenZeppelin Merkle patterns only (no custom crypto).
-- Grandfather existing `shareOf` balances and keep Growth on `allocateRewards`.
+- Grandfather existing `shareOf` balances on pre-Merkle clones and keep Growth on the legacy factory.
 
 ## Architecture
 
-Merkle rounds are **embedded in Campaign**, not a parallel distributor. Publishing a round reserves `totalAmount` into `allocatedYield` the same way `allocateRewards` does. Claims decrement the floor and transfer Id20 to the leaf account.
+Merkle rounds are **embedded in Campaign**, not a parallel distributor. Publishing a round reserves `totalAmount` into `allocatedYield`. Claims decrement the floor and transfer Id20 to the leaf account. New clones do not include ballot `allocateRewards` / `shareOf` / `claim`.
 
 ```
 Accepted proofs + off-chain seat cap
@@ -34,11 +34,12 @@ Accepted proofs + off-chain seat cap
 
 EIP-1167 clones are not upgradeable (`CampaignFactory.implementation` is immutable). A standalone distributor would still need Campaign to release unallocated yield and keep `allocatedYield` in sync across contracts. Embedding keeps one custody and solvency boundary.
 
-### Why keep `allocateRewards`?
+### Why ballot methods stay off the new implementation
 
 - Existing Matsnet clones never get Merkle logic (immutable impl).
-- Growth’s proportional ballot stays under 64 seats for this release.
-- Recipients with unclaimed `shareOf` continue to use permissionless `claim(recipient)`.
+- New clones cannot be upgraded in place, so unused ballot storage would only bloat the implementation.
+- Growth’s proportional ballot stays on the legacy factory for this release.
+- Recipients with unclaimed `shareOf` continue to use permissionless `claim(recipient)` against the legacy ABI and addresses kept in the dapp.
 
 ## Leaf format
 
@@ -109,7 +110,7 @@ function merkleRoundCount() external view returns (uint256);
 
 ### Limited seats
 
-Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 1024`, still overridable per campaign later). On-chain only verifies the committed root and reserved total. `maxRecipients` continues to cap the ballot path only.
+Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 1024`, still overridable per campaign later). On-chain only verifies the committed root and reserved total. Legacy clones still cap ballots with `maxRecipients`.
 
 ## Threat notes
 
@@ -121,7 +122,7 @@ Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 
 | Root update griefing | Rounds immutable; reclaim + new round to correct |
 | Over-reservation | `totalAmount <= unallocatedYield()` at publish |
 | Under-reservation / inflated leaves | Claims revert once `claimed + amount > total` |
-| Solvency breach | Same floor as `shareOf`; withdraw reverts if `balance < TP + AY` |
+| Solvency breach | Withdraw reverts if `balance < TP + AY` |
 | Unauthorized publish / reclaim | `OnlyCreator` |
 | Reentrancy | `nonReentrant` + CEI |
 | Off-chain proof store tampering | Persist API requires creator signature, on-chain root/total match, and a valid proof for every stored leaf; claims still verify on-chain |
@@ -140,7 +141,7 @@ Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 
 1. Deploy updated `CampaignFactory` (constructor deploys new `Campaign` impl).
 2. Record addresses under `deployments/{testnet,mainnet}/`.
 3. `pnpm sync:dapp-registry` → dapp ABI includes Merkle selectors.
-4. Document prior factory as legacy (ballot-only clones). Dapp probes `merkleRoundCount()` and falls back to `allocateRewards` on legacy clones.
+4. Document prior factory as legacy (ballot-only clones). Dapp keeps the legacy ABI and addresses for leftover `shareOf` claims, Growth, and migration. New clones are Merkle-only.
 
 ### Data
 
@@ -150,7 +151,7 @@ Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 
 
 ### Rollback
 
-- Stop publishing Merkle rounds; ballot path still works on new campaigns.
+- Stop publishing Merkle rounds; reclaim unused remainders.
 - Unused new factory can be abandoned; legacy factory campaigns unaffected.
 - DB round tables are additive; dropping them does not break proofs.
 
@@ -169,6 +170,6 @@ See [`../scripts/migrate-campaign-to-merkle.md`](../scripts/migrate-campaign-to-
 
 ## Testing
 
-- Foundry `CampaignMerkle.t.sol`: happy path, invalid proof, double claim, solvency, coexistence with ballot, over-claim vs reserved total, reclaim, many leaves.
+- Foundry `CampaignMerkle.t.sol`: happy path, invalid proof, double claim, solvency, independent rounds, over-claim vs reserved total, reclaim, many leaves.
 - Full `forge test` (non-fork) must stay green.
 - Leaf-parity TS helper against a known fixture root.

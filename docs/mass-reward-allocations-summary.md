@@ -9,7 +9,7 @@ Branch: `feat/mass-reward-allocations` (contracts + dapp).
 - `Campaign.publishMerkleRound` / `claimMerkle` / `reclaimMerkleRemainder` / `isMerkleClaimed`.
 - Sequential `merkleRoundCount`; claims cannot exceed the reserved round total.
 - Solvency: publishing reserves `totalAmount` into `allocatedYield`; claims and reclaim decrement it.
-- Ballot `allocateRewards` / `shareOf` / `claim` unchanged.
+- New `Campaign` clones are Merkle-only. Ballot `allocateRewards` / `shareOf` / `claim` remain on pre-Merkle clones; the dapp keeps those ABIs and addresses for migration.
 - Design + migration: `docs/mass-reward-allocations.md`, `scripts/migrate-campaign-to-merkle.md`.
 
 ### Dapp (`mezucate/dapp`)

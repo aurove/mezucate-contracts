@@ -12,25 +12,20 @@ import {Vault} from "./interfaces/Vault.sol";
 
 /// @title Campaign
 /// @notice Campaign for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
-///         gauge I/O goes through {Id20Interactions}; the campaign `creator` allocates
-///         accrued yield by absolute amounts into recipient balances for later claim,
-///         or publishes Merkle rounds for mass seats.
-/// @dev Deploy via {CampaignFactory} as an EIP-1167 clone.
+///         gauge I/O goes through {Id20Interactions}; the campaign `creator`
+///         publishes Merkle reward rounds from accrued yield.
+/// @dev Deploy via {CampaignFactory} as an EIP-1167 clone. Legacy ballot
+///      `allocateRewards` / `shareOf` / `claim` live only on pre-Merkle clones.
 contract Campaign is Vault, Id20Interactions {
     using BitMaps for BitMaps.BitMap;
-    /// @notice Hard cap on `maxRecipients` (gas bound for allocation loops).
-    uint256 public constant MAX_RECIPIENTS_CAP = 64;
 
     /// @dev Address of the logic contract; clones differ and may call `initialize`.
     address private immutable _IMPLEMENTATION;
 
-    /// @notice Address allowed to call `allocateRewards` / Merkle publish+reclaim (factory create caller).
+    /// @notice Address allowed to call Merkle publish+reclaim (factory create caller).
     address public creator;
 
-    /// @notice Max recipients per `allocateRewards` call (`1 ≤ length ≤ maxRecipients`).
-    uint256 public maxRecipients;
-
-    /// @notice Yield reserved for recipient balances / Merkle rounds that have not yet been claimed.
+    /// @notice Yield reserved for Merkle rounds that have not yet been claimed.
     uint256 public allocatedYield;
 
     /// @notice True after successful `initialize` (also true on the implementation).
@@ -38,9 +33,6 @@ contract Campaign is Vault, Id20Interactions {
 
     /// @notice Next Merkle round id assigned by {publishMerkleRound}.
     uint256 public merkleRoundCount;
-
-    /// @notice Unclaimed yield share for `recipient`, accumulated across ballot allocations.
-    mapping(address recipient => uint256) public shareOf;
 
     /// @notice Published Merkle distribution round.
     struct MerkleRound {
@@ -58,10 +50,7 @@ contract Campaign is Vault, Id20Interactions {
 
     error AlreadyInitialized();
     error NotClone();
-    error InvalidMaxRecipients(uint256 maxRecipients, uint256 cap);
     error OnlyCreator(address caller);
-    error InvalidBallot(uint256 length, uint256 maxRecipients);
-    error NothingToClaim();
     error InvalidMerkleRoot();
     error InvalidMerkleProof();
     error MerkleAlreadyClaimed(uint256 roundId, uint256 index);
@@ -70,12 +59,8 @@ contract Campaign is Vault, Id20Interactions {
     error MerkleExceedsRoundTotal(uint256 claimed, uint256 amount, uint256 total);
     error NothingToReclaim();
 
-    event Initialized(
-        address indexed id20, address indexed gauge, address indexed creator, uint256 maxRecipients
-    );
+    event Initialized(address indexed id20, address indexed gauge, address indexed creator);
     event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 unallocatedYield);
-    event YieldAllocated(address indexed recipient, uint256 amount);
-    event YieldClaimed(address indexed recipient, uint256 amount);
     event MerkleRoundPublished(uint256 indexed roundId, bytes32 root, uint256 totalAmount);
     event MerkleClaimed(
         uint256 indexed roundId, uint256 indexed index, address indexed account, uint256 amount
@@ -88,13 +73,11 @@ contract Campaign is Vault, Id20Interactions {
     }
 
     /// @notice Configure this clone for one Id20 + gauge + creator + registry, then activate.
-    /// @param maxRecipients_ Max allocation length; in `[1, MAX_RECIPIENTS_CAP]`.
-    /// @param creator_ Sole address allowed to call `allocateRewards` / Merkle publish+reclaim.
+    /// @param creator_ Sole address allowed to call Merkle publish+reclaim.
     /// @param registry_ Shared {IPositionRegistry} for principal NFTs.
     function initialize(
         IERC20 id20_,
         IId20Gauge gauge_,
-        uint256 maxRecipients_,
         address creator_,
         IPositionRegistry registry_
     ) external {
@@ -103,24 +86,20 @@ contract Campaign is Vault, Id20Interactions {
         if (address(id20_) == address(0) || creator_ == address(0)) {
             revert ZeroAddress();
         }
-        if (maxRecipients_ == 0 || maxRecipients_ > MAX_RECIPIENTS_CAP) {
-            revert InvalidMaxRecipients(maxRecipients_, MAX_RECIPIENTS_CAP);
-        }
 
         initialized = true;
         _setId20(id20_);
         _setRegistry(registry_);
         _setGauge(gauge_);
         _requireGaugeId20(address(id20_));
-        maxRecipients = maxRecipients_;
         creator = creator_;
 
         _activateGauge();
 
-        emit Initialized(address(id20_), address(gauge_), creator_, maxRecipients_);
+        emit Initialized(address(id20_), address(gauge_), creator_);
     }
 
-    /// @notice Surplus not yet assigned to recipient balances or Merkle rounds.
+    /// @notice Surplus not yet reserved by Merkle rounds.
     function unallocatedYield() public view returns (uint256) {
         uint256 surplus = accruedYield();
         uint256 allocated = allocatedYield;
@@ -134,77 +113,6 @@ contract Campaign is Vault, Id20Interactions {
     function claimGaugeRewards() external nonReentrant returns (uint256 claimed) {
         claimed = _claimGaugeRewards();
         emit GaugeRewardsClaimed(msg.sender, claimed, unallocatedYield());
-    }
-
-    /// @notice Creator assigns all unallocated yield to recipients by amount.
-    /// @dev May be called whenever new surplus arrives;
-    ///      `unallocatedYield` excludes `allocatedYield`, so prior shares are preserved.
-    ///      Walks recipients backward from the last entry down to index 1,
-    ///      crediting `amounts[i]` capped by remaining available yield. Index 0 receives
-    ///      whatever is left (`amounts[0]` is unused). Duplicate recipients are allowed
-    ///      (shares accumulate). Does not depend on creator principal.
-    function allocateRewards(address[] calldata recipients_, uint256[] calldata amounts)
-        external
-        nonReentrant
-    {
-        if (msg.sender != creator) revert OnlyCreator(msg.sender);
-
-        uint256 length = recipients_.length;
-        if (length == 0 || length > maxRecipients || length != amounts.length) {
-            revert InvalidBallot(length, maxRecipients);
-        }
-
-        uint256 available = unallocatedYield();
-        if (available == 0) revert ZeroAmount();
-
-        uint256 distributed;
-
-        // Allocate from the end toward the 2nd recipient; first gets the remainder.
-        for (uint256 i = length - 1; i != 0; --i) {
-            address recipient = recipients_[i];
-            if (recipient == address(0)) revert ZeroAddress();
-
-            uint256 remaining;
-            unchecked {
-                remaining = available - distributed;
-            }
-            uint256 share = amounts[i];
-            if (share > remaining) share = remaining;
-            if (share != 0) {
-                unchecked {
-                    distributed += share;
-                    shareOf[recipient] += share;
-                }
-                emit YieldAllocated(recipient, share);
-            }
-        }
-
-        address first = recipients_[0];
-        if (first == address(0)) revert ZeroAddress();
-        unchecked {
-            uint256 share = available - distributed;
-            if (share != 0) {
-                shareOf[first] += share;
-                emit YieldAllocated(first, share);
-            }
-        }
-
-        allocatedYield += available;
-    }
-
-    /// @notice Permissionless claim of all yield currently allocated to `recipient`.
-    /// @dev Anyone may call; Id20 is always transferred to `recipient` (never to the caller).
-    function claim(address recipient) external nonReentrant returns (uint256 total) {
-        total = shareOf[recipient];
-        if (total == 0) revert NothingToClaim();
-
-        shareOf[recipient] = 0;
-        unchecked {
-            allocatedYield -= total;
-        }
-
-        _transferAsset(recipient, total);
-        emit YieldClaimed(recipient, total);
     }
 
     /// @notice Creator publishes a Merkle distribution round, reserving `totalAmount` of yield.

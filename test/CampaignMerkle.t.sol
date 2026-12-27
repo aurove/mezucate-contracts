@@ -11,8 +11,6 @@ import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
 
 /// @dev Merkle publish/claim/reclaim paths on Campaign (OZ StandardMerkleTree leaf encoding).
 contract CampaignMerkleTest is Test {
-    uint256 internal constant MAX_RECIPIENTS = 8;
-
     MockId20 internal token;
     MockId20Gauge internal gauge;
     CampaignFactory internal factory;
@@ -29,7 +27,7 @@ contract CampaignMerkleTest is Test {
         token.setRewardSink(address(gauge));
 
         factory = new CampaignFactory();
-        campaign = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
+        campaign = Campaign(factory.create(token, gauge));
 
         token.mint(alice, 1_000 ether);
         vm.prank(alice);
@@ -270,16 +268,14 @@ contract CampaignMerkleTest is Test {
         assertEq(campaign.allocatedYield(), 0);
     }
 
-    function test_MerkleCoexistsWithAllocateRewardsAndClaim() public {
-        Campaign c2 = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
+    function test_TwoMerkleRoundsReserveIndependently() public {
+        Campaign c2 = Campaign(factory.create(token, gauge));
         token.mint(address(c2), 30 ether);
 
-        address[] memory r = new address[](1);
-        r[0] = dave;
-        uint256[] memory a = new uint256[](1);
-        a[0] = 0;
-        c2.allocateRewards(r, a);
-        assertEq(c2.shareOf(dave), 30 ether);
+        bytes32[] memory firstLeaves = new bytes32[](1);
+        firstLeaves[0] = _leaf(0, dave, 30 ether);
+        (bytes32 firstRoot, bytes32[][] memory firstProofs) = _tree(firstLeaves);
+        c2.publishMerkleRound(firstRoot, 30 ether);
         assertEq(c2.allocatedYield(), 30 ether);
 
         token.mint(address(c2), 70 ether);
@@ -294,12 +290,12 @@ contract CampaignMerkleTest is Test {
         assertEq(c2.allocatedYield(), 100 ether);
         assertEq(c2.unallocatedYield(), 0);
 
-        c2.claim(dave);
+        c2.claimMerkle(0, 0, dave, 30 ether, firstProofs[0]);
         assertEq(token.balanceOf(dave), 30 ether);
         assertEq(c2.allocatedYield(), 70 ether);
 
-        c2.claimMerkle(0, 0, bob, 40 ether, proofs[0]);
-        c2.claimMerkle(0, 1, carol, 30 ether, proofs[1]);
+        c2.claimMerkle(1, 0, bob, 40 ether, proofs[0]);
+        c2.claimMerkle(1, 1, carol, 30 ether, proofs[1]);
         assertEq(c2.allocatedYield(), 0);
     }
 

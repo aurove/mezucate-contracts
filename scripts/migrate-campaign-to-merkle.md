@@ -20,8 +20,8 @@ Clones are not upgradeable. Mass seats require a **new** Campaign on a **new** M
    - Leave unallocated surplus on the old campaign or donate/transfer Id20 to the new campaign (product choice; no forced script).
 
 4. **Create new campaign**
-   - `CampaignFactory.create(id20, gauge, maxRecipients)` on the new factory.
-   - `maxRecipients` still gates the ballot path only; Merkle seats are off-chain (`MERKLE_MAX_SEATS`).
+   - `CampaignFactory.create(id20, gauge)` on the new factory.
+   - Merkle seats are off-chain (`MERKLE_MAX_SEATS`).
    - Signed `PUT /api/campaigns/{address}` meta; point proofs / Discover at the new address.
 
 5. **First Merkle round**
@@ -32,9 +32,8 @@ Clones are not upgradeable. Mass seats require a **new** Campaign on a **new** M
    - Serve proofs via `GET /api/campaigns/{address}/merkle-proof`.
 
 6. **Rollback**
-   - Stop publishing rounds; use `allocateRewards` on the new campaign if needed.
-   - Reclaim an unused Merkle remainder with `reclaimMerkleRemainder(roundId)`.
-   - Legacy factory campaigns are untouched.
+   - Stop publishing rounds; reclaim an unused Merkle remainder with `reclaimMerkleRemainder(roundId)`.
+   - Legacy factory campaigns are untouched. Keep the legacy ABI and factory address in the dapp for leftover `shareOf` claims.
 
 ## Export unclaimed shares (read-only sketch)
 

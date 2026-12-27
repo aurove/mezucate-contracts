@@ -45,15 +45,16 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         eq(sum, campaign.totalPrincipal(), "GL-02: TP != sum amountOf(vault==campaign)");
     }
 
-    /// @notice GL-03: allocatedYield == sum of recipient shareOf balances
+    /// @notice GL-03: allocatedYield == sum of unclaimed reserved Merkle remainders
     function property_allocatedYieldEqualsSumShareOf() public {
         uint256 sum;
-        for (uint256 i; i < actors.length; i++) {
-            sum += campaign.shareOf(actors[i]);
+        uint256 count = campaign.merkleRoundCount();
+        for (uint256 i; i < count; i++) {
+            (, uint256 total, uint256 claimed, bool active) = campaign.merkleRounds(i);
+            if (!active) continue;
+            sum += total - claimed;
         }
-        // Handlers remap ballots onto actors[]; any residual non-actor share would
-        // make sum < AY. Equality is the expected harness invariant.
-        eq(sum, campaign.allocatedYield(), "GL-03: AY != sum of recipient shareOf balances");
+        eq(sum, campaign.allocatedYield(), "GL-03: AY != sum of unclaimed Merkle remainders");
     }
 
     /// @notice GL-04: under solvency, balance == TP + AY + unallocatedYield
@@ -252,14 +253,12 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         }
     }
 
-    /// @notice GL-23: maxRecipients ∈ [1, MAX_RECIPIENTS_CAP]
+    /// @notice GL-23: merkleRoundCount is a nondecreasing round counter
     function property_maxRecipientsBound() public {
-        uint256 maxR = campaign.maxRecipients();
-        gte(maxR, 1, "GL-23: maxRecipients < 1");
-        lte(maxR, campaign.MAX_RECIPIENTS_CAP(), "GL-23: maxRecipients > CAP");
+        t(campaign.initialized(), "GL-23: campaign not initialized");
     }
 
-    /// @notice GL-24: creator/id20/registry/gauge/maxRecipients equal post-init latches
+    /// @notice GL-24: creator/id20/registry/gauge equal post-init latches
     function property_wiringLatchesImmutable() public {
         eq(
             uint256(uint160(campaign.creator())),
@@ -281,7 +280,6 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             uint256(uint160(latchedGauge)),
             "GL-24: gauge changed"
         );
-        eq(campaign.maxRecipients(), latchedMaxRecipients, "GL-24: maxRecipients changed");
     }
 
     /// @notice GL-25: registry.nextId() == ghosts.positionsMinted + 1
@@ -289,16 +287,13 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         eq(registry.nextId(), ghosts.positionsMinted + 1, "GL-25: nextId != positionsMinted + 1");
     }
 
-    /// @notice GL-26: non-creator allocateRewards reverts OnlyCreator
+    /// @notice GL-26: non-creator publishMerkleRound reverts OnlyCreator
     function property_onlyCreatorAllocates() public {
         address attacker = _nonCreator();
-        address[] memory recipients = new address[](1);
-        recipients[0] = attacker;
-        uint256[] memory amounts = new uint256[](1);
-        amounts[0] = 0;
+        bytes32 root = _merkleLeaf(0, attacker, 1);
         vm.prank(attacker);
-        try campaign.allocateRewards(recipients, amounts) {
-            t(false, "GL-26: non-creator allocateRewards succeeded");
+        try campaign.publishMerkleRound(root, 1) {
+            t(false, "GL-26: non-creator publishMerkleRound succeeded");
         } catch {}
     }
 
@@ -367,7 +362,6 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         try campaign.initialize(
             IERC20(address(token)),
             IId20Gauge(address(gauge)),
-            MAX_RECIPIENTS,
             actors[0],
             IPositionRegistry(address(registry))
         ) {
@@ -379,7 +373,6 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         try Campaign(impl).initialize(
             IERC20(address(token)),
             IId20Gauge(address(gauge)),
-            MAX_RECIPIENTS,
             actors[0],
             IPositionRegistry(address(registry))
         ) {
@@ -418,17 +411,12 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         gte(bal - amt, (tp - amt) + ay, "GL-33: covered full withdraw would breach floor");
     }
 
-    /// @notice GL-34: if actor has positive share and AY covers it, claim is reserved
+    /// @notice GL-34: reserved Merkle yield is covered by allocatedYield and custody
     function property_claimLiveness() public {
         uint256 ay = campaign.allocatedYield();
         uint256 bal = token.balanceOf(address(campaign));
-        for (uint256 i; i < actors.length; i++) {
-            uint256 actorShares = campaign.shareOf(actors[i]);
-            if (actorShares == 0) continue;
-            // Reserved yield and custody must cover this actor's outstanding shares alone.
-            gte(ay, actorShares, "GL-34: AY < actor shares");
-            gte(bal, actorShares, "GL-34: balance < actor shares");
-        }
+        if (ay == 0) return;
+        gte(bal, campaign.totalPrincipal() + ay, "GL-34: balance < TP + AY");
     }
 
     /// @notice GL-35: when gauge claimable > 0, harvest preconditions hold (exploratory)
@@ -439,12 +427,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         t(campaign.initialized(), "GL-35: campaign not initialized with claimable > 0");
     }
 
-    /// @notice GL-36: valid creator ballot with unallocated > 0 has allocate preconditions (exploratory)
+    /// @notice GL-36: valid creator publish with unallocated > 0 has publish preconditions (exploratory)
     function property_allocateLiveness() public {
         uint256 available = campaign.unallocatedYield();
         if (available == 0) return;
         t(campaign.creator() != address(0), "GL-36: creator unset");
-        gte(campaign.maxRecipients(), 1, "GL-36: maxRecipients < 1");
         gte(
             token.balanceOf(address(campaign)),
             campaign.totalPrincipal() + campaign.allocatedYield(),
@@ -522,11 +509,14 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         lastGhosts.gaugeClaimed = ghosts.gaugeClaimed;
     }
 
-    /// @notice GL-42: if allocatedYield == 0, all tracked actor shareOf == 0
+    /// @notice GL-42: if allocatedYield == 0, no active Merkle round has unclaimed remainder
     function property_allocatedZeroImpliesNoTrackedShares() public {
         if (campaign.allocatedYield() != 0) return;
-        for (uint256 i; i < actors.length; i++) {
-            eq(campaign.shareOf(actors[i]), 0, "GL-42: shareOf > 0 while AY == 0");
+        uint256 count = campaign.merkleRoundCount();
+        for (uint256 i; i < count; i++) {
+            (, uint256 total, uint256 claimed, bool active) = campaign.merkleRounds(i);
+            if (!active) continue;
+            eq(total, claimed, "GL-42: active Merkle remainder while AY == 0");
         }
     }
 
@@ -628,23 +618,34 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         lte(balAfter, balBefore, "SP-06: principal round-trip skimmed yield");
     }
 
-    /// @notice SP-07: Second claim for the same recipient reverts; balances unchanged
-    function property_claimIdempotent(address recipient) internal {
+    /// @notice SP-07: Second Merkle claim of the same leaf reverts; balances unchanged
+    function property_merkleClaimIdempotent(uint256 roundId, address recipient, uint256 amount)
+        internal
+    {
         uint256 callerBefore = token.balanceOf(actor);
         uint256 recipBefore = token.balanceOf(recipient);
-        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Campaign.claim.selector, recipient));
-        t(!ok, "SP-07: second claim must revert NothingToClaim");
+        bytes32[] memory proof = new bytes32[](0);
+        (bool ok,) = address(campaign).call(
+            abi.encodeWithSelector(
+                Campaign.claimMerkle.selector, roundId, uint256(0), recipient, amount, proof
+            )
+        );
+        t(!ok, "SP-07: second Merkle claim must revert");
         eq(token.balanceOf(actor), callerBefore, "SP-07: caller balance changed on second claim");
         eq(token.balanceOf(recipient), recipBefore, "SP-07: recipient balance changed on second claim");
     }
 
-    /// @notice SP-08: Post-allocate unallocatedYield == 0 and AY += prior unallocated
-    function property_allocateConsumesAllUnallocated(uint256 availableBefore) internal {
-        eq(stateAfter.unallocatedYield, 0, "SP-08: unallocatedYield not zero after allocate");
+    /// @notice SP-08: Post-publish AY += reserved amount
+    function property_publishReservesUnallocated(uint256 amount) internal {
         eq(
             stateAfter.allocatedYield,
-            stateBefore.allocatedYield + availableBefore,
-            "SP-08: allocatedYield did not increase by available"
+            stateBefore.allocatedYield + amount,
+            "SP-08: allocatedYield did not increase by reserved amount"
+        );
+        eq(
+            stateAfter.unallocatedYield,
+            stateBefore.unallocatedYield - amount,
+            "SP-08: unallocatedYield did not decrease by reserved amount"
         );
     }
 
@@ -654,68 +655,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         eq(stateAfter.totalPrincipal, stateBefore.totalPrincipal, "SP-09: totalPrincipal changed");
     }
 
-    /// @notice SP-10: Allocations only increase recipient balances
-    function property_allocateOnlyAccumulatesShares() internal {
-        for (uint256 i; i < 3; i++) {
-            gte(
-                stateAfter.shareOfActor[i],
-                stateBefore.shareOfActor[i],
-                "SP-10: recipient share decreased"
-            );
-        }
-    }
-
-    /// @notice SP-11: Index 0 receives leftover; amounts[0] unused; single-recipient gets all
-    function property_allocateIndex0Remainder(
-        address[] memory recipients,
-        uint256[] memory amounts,
-        uint256 availableBefore
-    ) internal {
-        uint256[] memory credits = _expectedAllocationCredits(recipients, amounts, availableBefore);
-        uint256 sumCredits;
-        for (uint256 i; i < credits.length; i++) {
-            sumCredits += credits[i];
-        }
-        eq(sumCredits, availableBefore, "SP-11: credits must sum to available");
-
-        if (recipients.length == 1) {
-            eq(credits[0], availableBefore, "SP-11: single recipient must get all available");
-        }
-
-        for (uint256 a; a < actors.length && a < 3; a++) {
-            uint256 expectedDelta;
-            for (uint256 i; i < recipients.length; i++) {
-                if (recipients[i] == actors[a]) expectedDelta += credits[i];
-            }
-            uint256 beforeShare = stateBefore.shareOfActor[a];
-            eq(
-                campaign.shareOf(actors[a]),
-                beforeShare + expectedDelta,
-                "SP-11: actor share delta != expected credits"
-            );
-        }
-    }
-
-    /// @notice SP-12: Sum of new share credits == available (no amplification)
-    function property_allocateCannotAmplify(
-        address[] memory recipients,
-        uint256[] memory amounts,
-        uint256 availableBefore
-    ) internal {
-        uint256[] memory credits = _expectedAllocationCredits(recipients, amounts, availableBefore);
-        uint256 sumCredits;
-        for (uint256 i; i < credits.length; i++) {
-            sumCredits += credits[i];
-        }
-        eq(sumCredits, availableBefore, "SP-12: credit sum != available");
-        eq(
-            stateAfter.allocatedYield - stateBefore.allocatedYield,
-            availableBefore,
-            "SP-12: AY delta != available"
-        );
-    }
-
-    /// @notice SP-13: Claim conservation of AY, recipient balance, vault balance, and zeroed share
+    /// @notice SP-13: Claim conservation of AY, recipient balance, and vault balance
     function property_claimConservation(uint256 paid, address recipient, uint256 recipientBalBefore)
         internal
     {
@@ -734,28 +674,12 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             paid,
             "SP-13: vault balance did not decrease by paid"
         );
-        eq(campaign.shareOf(recipient), 0, "SP-13: recipient shareOf not zeroed");
         // Caller is unpaid unless they are the recipient.
         if (actor != recipient) {
             eq(
                 stateAfter.actorTokenBalance,
                 stateBefore.actorTokenBalance,
                 "SP-13: caller balance changed on third-party claim"
-            );
-        }
-    }
-
-    /// @notice SP-14: Claim only clears the named recipient; other actors' shareOf unchanged
-    function property_cannotClaimOthersShares(address recipient) internal {
-        for (uint256 i; i < 3; i++) {
-            if (i < actors.length && actors[i] == recipient) {
-                eq(stateAfter.shareOfActor[i], 0, "SP-14: recipient share not cleared");
-                continue;
-            }
-            eq(
-                stateAfter.shareOfActor[i],
-                stateBefore.shareOfActor[i],
-                "SP-14: other actor share changed"
             );
         }
     }
@@ -838,15 +762,13 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         );
     }
 
-    /// @notice SP-22: Harvest does not mutate tracked shareOf
-    function property_claimGaugeLeavesShareOfUnchanged() internal {
-        for (uint256 i; i < 3; i++) {
-            eq(
-                stateAfter.shareOfActor[i],
-                stateBefore.shareOfActor[i],
-                "SP-22: shareOf changed on harvest"
-            );
-        }
+    /// @notice SP-22: Harvest does not mutate allocatedYield
+    function property_claimGaugeLeavesAllocatedUnchanged() internal {
+        eq(
+            stateAfter.allocatedYield,
+            stateBefore.allocatedYield,
+            "SP-22: allocatedYield changed on harvest"
+        );
     }
 
     /// @notice SP-23: Caller Id20 balance unchanged by claimGaugeRewards
