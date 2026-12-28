@@ -9,15 +9,15 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {IPositionRegistry} from "./IPositionRegistry.sol";
 
 /// @title Vault
-/// @notice Id20 custody + aggregate principal for a sponsor vault. Per-position
+/// @notice ERC-20 custody + aggregate principal for a sponsor vault. Per-position
 ///         principal lives on {IPositionRegistry} NFTs minted at deposit.
-/// @dev Abstract — extenders set `id20` / `registry` and may override {_solvencyFloor}
+/// @dev Abstract — extenders set `asset` / `registry` and may override {_solvencyFloor}
 ///      to reserve assets (e.g. allocated yield) against withdraw.
 abstract contract Vault is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    /// @notice Id20 held by this vault (set once by the extender).
-    IERC20 public id20;
+    /// @notice ERC-20 held by this vault (set once by the extender).
+    IERC20 public asset;
 
     /// @notice Central position NFT ledger (set once by the extender).
     IPositionRegistry public registry;
@@ -34,6 +34,7 @@ abstract contract Vault is ReentrancyGuard {
     event Deposited(
         address indexed sponsor, uint256 indexed tokenId, uint256 amount, uint256 totalPrincipal
     );
+    event Donated(address indexed donor, uint256 requested, uint256 received);
     event Withdrawn(
         address indexed sponsor,
         uint256 indexed tokenId,
@@ -42,9 +43,9 @@ abstract contract Vault is ReentrancyGuard {
         uint256 totalPrincipal
     );
 
-    /// @notice Id20 held above outstanding principal (includes any reserved surplus).
+    /// @notice ERC-20 held above outstanding principal (includes any reserved surplus).
     function accruedYield() public view returns (uint256) {
-        uint256 balance = id20.balanceOf(address(this));
+        uint256 balance = asset.balanceOf(address(this));
         uint256 principal = totalPrincipal;
         if (balance <= principal) return 0;
         unchecked {
@@ -52,17 +53,29 @@ abstract contract Vault is ReentrancyGuard {
         }
     }
 
-    /// @notice Deposit Id20 and mint a new position NFT to the caller.
+    /// @notice Deposit ERC-20 and mint a new position NFT to the caller.
+    /// @dev Credits tokens actually received so fee-on-transfer ERC-20 cannot
+    ///      book more principal than the vault holds.
     function deposit(uint256 amount) external nonReentrant returns (uint256 tokenId) {
         if (amount == 0) revert ZeroAmount();
 
         address sponsor = msg.sender;
-        id20.safeTransferFrom(sponsor, address(this), amount);
+        uint256 received = _pullAsset(sponsor, amount);
 
-        tokenId = registry.mint(sponsor, amount);
-        totalPrincipal += amount;
+        tokenId = registry.mint(sponsor, received);
+        totalPrincipal += received;
 
-        emit Deposited(sponsor, tokenId, amount, totalPrincipal);
+        emit Deposited(sponsor, tokenId, received, totalPrincipal);
+    }
+
+    /// @notice Pull ERC-20 into the vault as unsolicited surplus (no position NFT).
+    /// @dev Credits tokens actually received. Donated tokens raise {accruedYield}
+    ///      and are not withdrawable as principal.
+    function donate(uint256 amount) external nonReentrant returns (uint256 received) {
+        if (amount == 0) revert ZeroAmount();
+
+        received = _pullAsset(msg.sender, amount);
+        emit Donated(msg.sender, amount, received);
     }
 
     /// @notice Withdraw principal from a position the caller owns in this vault.
@@ -86,25 +99,25 @@ abstract contract Vault is ReentrancyGuard {
             totalPrincipal -= amount;
         }
 
-        id20.safeTransfer(sponsor, amount);
+        asset.safeTransfer(sponsor, amount);
 
-        uint256 balance = id20.balanceOf(address(this));
+        uint256 balance = asset.balanceOf(address(this));
         uint256 floor = _solvencyFloor();
         if (balance < floor) revert Insolvency(balance, totalPrincipal);
 
         emit Withdrawn(sponsor, tokenId, amount, remaining, totalPrincipal);
     }
 
-    /// @dev Minimum Id20 balance that must remain after a principal withdrawal.
+    /// @dev Minimum ERC-20 balance that must remain after a principal withdrawal.
     ///      Default is outstanding principal; override to reserve additional assets.
     function _solvencyFloor() internal view virtual returns (uint256) {
         return totalPrincipal;
     }
 
-    /// @dev One-time Id20 wiring for clone initialize paths.
-    function _setId20(IERC20 id20_) internal {
-        if (address(id20_) == address(0)) revert ZeroAddress();
-        id20 = id20_;
+    /// @dev One-time ERC-20 wiring for clone initialize paths.
+    function _setAsset(IERC20 asset_) internal {
+        if (address(asset_) == address(0)) revert ZeroAddress();
+        asset = asset_;
     }
 
     /// @dev One-time position registry wiring for clone initialize paths.
@@ -113,8 +126,16 @@ abstract contract Vault is ReentrancyGuard {
         registry = registry_;
     }
 
-    /// @dev Transfer Id20 out of the vault (for extender claim paths).
+    /// @dev Transfer ERC-20 out of the vault (for extender claim paths).
     function _transferAsset(address to, uint256 amount) internal {
-        id20.safeTransfer(to, amount);
+        asset.safeTransfer(to, amount);
+    }
+
+    /// @dev Pull `amount` from `from` and return the vault balance increase.
+    function _pullAsset(address from, uint256 amount) internal returns (uint256 received) {
+        uint256 before = asset.balanceOf(address(this));
+        asset.safeTransferFrom(from, address(this), amount);
+        received = asset.balanceOf(address(this)) - before;
+        if (received == 0) revert ZeroAmount();
     }
 }

@@ -14,12 +14,10 @@ import {Vault} from "../src/interfaces/Vault.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
 
-/// @dev Campaign-specific behavior: factory/init wiring, creator allocation, permissionless
-///      recipient claims, and solvency that reserves allocatedYield. Vault and Id20Interactions
-///      have their own unit suites.
+/// @dev Campaign-specific behavior: factory/init wiring, Merkle yield reserve,
+///      and solvency. Vault, Id20Interactions, and Merkle claim paths have their
+///      own unit suites.
 contract CampaignTest is Test {
-    uint256 internal constant MAX_RECIPIENTS = 3;
-
     MockId20 internal token;
     MockId20Gauge internal gauge;
     CampaignFactory internal factory;
@@ -28,8 +26,6 @@ contract CampaignTest is Test {
     address internal alice = makeAddr("alice");
     address internal bob = makeAddr("bob");
     address internal schoolA = makeAddr("schoolA");
-    address internal schoolB = makeAddr("schoolB");
-    address internal schoolC = makeAddr("schoolC");
 
     function setUp() public {
         vm.warp(1 weeks * 100);
@@ -39,13 +35,14 @@ contract CampaignTest is Test {
         token.setRewardSink(address(gauge));
 
         factory = new CampaignFactory();
-        campaign = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
+        campaign = Campaign(factory.create(token, gauge));
 
         assertTrue(factory.isCampaign(address(campaign)));
         assertTrue(gauge.activatedOf(address(campaign)));
-        assertEq(campaign.maxRecipients(), MAX_RECIPIENTS);
         assertEq(campaign.creator(), address(this));
         assertEq(address(campaign.registry()), address(factory.registry()));
+        assertEq(address(campaign.asset()), address(token));
+        assertEq(address(campaign.id20()), address(token));
 
         token.mint(alice, 1_000 ether);
         token.mint(bob, 1_000 ether);
@@ -60,36 +57,14 @@ contract CampaignTest is Test {
         token.mint(address(campaign), amount);
     }
 
-    /// @dev Single-recipient ballot; index 0 gets the full available yield as remainder.
-    function _oneRecipientAmounts() internal pure returns (uint256[] memory amounts) {
-        amounts = new uint256[](1);
-        amounts[0] = 0;
-    }
-
-    function test_CreateRevertsOnInvalidMaxRecipients() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                Campaign.InvalidMaxRecipients.selector, 0, campaign.MAX_RECIPIENTS_CAP()
-            )
-        );
-        factory.create(token, gauge, 0);
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                Campaign.InvalidMaxRecipients.selector, 65, campaign.MAX_RECIPIENTS_CAP()
-            )
-        );
-        factory.create(token, gauge, 65);
-
-        Campaign single = Campaign(factory.create(token, gauge, 1));
-        assertEq(single.maxRecipients(), 1);
-        assertEq(single.creator(), address(this));
+    function _leaf(uint256 index, address account, uint256 amount) internal pure returns (bytes32) {
+        return keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
     }
 
     function test_CreateDeterministicPredictsAddress() public {
         bytes32 salt = keccak256("mezucate-campaign-1");
         address predicted = factory.predictAddress(salt);
-        address deployed = factory.createDeterministic(token, gauge, MAX_RECIPIENTS, salt);
+        address deployed = factory.createDeterministic(token, gauge, salt);
         assertEq(deployed, predicted);
         assertTrue(factory.isCampaign(deployed));
         assertEq(Campaign(deployed).creator(), address(this));
@@ -99,22 +74,22 @@ contract CampaignTest is Test {
         address impl = factory.implementation();
         IPositionRegistry reg = factory.registry();
         vm.expectRevert(Campaign.NotClone.selector);
-        Campaign(impl).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
+        Campaign(impl).initialize(token, gauge, address(this), reg);
     }
 
     function test_FactoryIndexesCampaignsAndRejectsZeroAddresses() public {
         assertEq(factory.campaignsCount(address(token)), 1);
         assertEq(factory.campaignAt(address(token), 0), address(campaign));
 
-        Campaign second = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
+        Campaign second = Campaign(factory.create(token, gauge));
         assertEq(factory.campaignsCount(address(token)), 2);
         assertEq(factory.campaignAt(address(token), 1), address(second));
 
         vm.expectRevert(CampaignFactory.ZeroAddress.selector);
-        factory.create(IERC20(address(0)), gauge, MAX_RECIPIENTS);
+        factory.create(IERC20(address(0)), gauge);
 
         vm.expectRevert(CampaignFactory.ZeroAddress.selector);
-        factory.create(token, IId20Gauge(address(0)), MAX_RECIPIENTS);
+        factory.create(token, IId20Gauge(address(0)));
     }
 
     function test_CloneInitializeRejectsZeroAddressesGaugeMismatchAndReinit() public {
@@ -122,13 +97,13 @@ contract CampaignTest is Test {
         IPositionRegistry reg = factory.registry();
 
         vm.expectRevert(Vault.ZeroAddress.selector);
-        Campaign(clone).initialize(IERC20(address(0)), gauge, MAX_RECIPIENTS, address(this), reg);
+        Campaign(clone).initialize(IERC20(address(0)), gauge, address(this), reg);
 
         vm.expectRevert(Id20Interactions.InvalidGauge.selector);
-        Campaign(clone).initialize(token, IId20Gauge(address(0)), MAX_RECIPIENTS, address(this), reg);
+        Campaign(clone).initialize(token, IId20Gauge(address(0)), address(this), reg);
 
         vm.expectRevert(Vault.ZeroAddress.selector);
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(0), reg);
+        Campaign(clone).initialize(token, gauge, address(0), reg);
 
         MockId20 otherToken = new MockId20();
         MockId20Gauge mismatched = new MockId20Gauge(otherToken);
@@ -137,211 +112,14 @@ contract CampaignTest is Test {
                 Id20Interactions.GaugeMismatch.selector, address(token), address(otherToken)
             )
         );
-        Campaign(clone).initialize(token, mismatched, MAX_RECIPIENTS, address(this), reg);
+        Campaign(clone).initialize(token, mismatched, address(this), reg);
 
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
+        Campaign(clone).initialize(token, gauge, address(this), reg);
         vm.expectRevert(Campaign.AlreadyInitialized.selector);
-        Campaign(clone).initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
+        Campaign(clone).initialize(token, gauge, address(this), reg);
 
         vm.expectRevert(Campaign.AlreadyInitialized.selector);
-        campaign.initialize(token, gauge, MAX_RECIPIENTS, address(this), reg);
-    }
-
-    function test_OnlyCreatorCanAllocateRewards() public {
-        _fundYield(10 ether);
-
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-
-        vm.expectRevert(abi.encodeWithSelector(Campaign.OnlyCreator.selector, alice));
-        vm.prank(alice);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-    }
-
-    function test_AllocateRewardsSplitsUnallocatedYieldByAmount() public {
-        vm.prank(alice);
-        campaign.deposit(100 ether);
-        _fundYield(100 ether);
-
-        address[] memory recipients_ = new address[](2);
-        recipients_[0] = schoolA;
-        recipients_[1] = schoolB;
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 0; // unused; index 0 gets remainder
-        amounts[1] = 40 ether;
-
-        campaign.allocateRewards(recipients_, amounts);
-
-        assertEq(campaign.unallocatedYield(), 0);
-        assertEq(campaign.allocatedYield(), 100 ether);
-        assertEq(campaign.shareOf(schoolA), 60 ether);
-        assertEq(campaign.shareOf(schoolB), 40 ether);
-    }
-
-    function test_AllocateRewardsFirstRecipientGetsRemainder() public {
-        _fundYield(100);
-
-        address[] memory recipients_ = new address[](3);
-        recipients_[0] = schoolA;
-        recipients_[1] = schoolB;
-        recipients_[2] = schoolC;
-        uint256[] memory amounts = new uint256[](3);
-        amounts[0] = 0; // unused; index 0 gets remainder
-        amounts[1] = 33;
-        amounts[2] = 34;
-
-        campaign.allocateRewards(recipients_, amounts);
-
-        assertEq(campaign.shareOf(schoolC), 34);
-        assertEq(campaign.shareOf(schoolB), 33);
-        assertEq(campaign.shareOf(schoolA), 33);
-        assertEq(
-            campaign.shareOf(schoolA) + campaign.shareOf(schoolB)
-                + campaign.shareOf(schoolC),
-            100
-        );
-    }
-
-    function test_AllocateRewardsAllowsDuplicateRecipients() public {
-        _fundYield(100 ether);
-
-        address[] memory recipients_ = new address[](2);
-        recipients_[0] = schoolA;
-        recipients_[1] = schoolA;
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 0; // unused; index 0 gets remainder
-        amounts[1] = 40 ether;
-
-        campaign.allocateRewards(recipients_, amounts);
-
-        assertEq(campaign.shareOf(schoolA), 100 ether);
-    }
-
-    function test_AllocateRewardsRevertsOnEmptyYieldBadBallotAndZeroAddress() public {
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-
-        vm.expectRevert(Vault.ZeroAmount.selector);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        _fundYield(1 ether);
-
-        address[] memory empty = new address[](0);
-        uint256[] memory emptyAmounts = new uint256[](0);
-        vm.expectRevert(abi.encodeWithSelector(Campaign.InvalidBallot.selector, 0, MAX_RECIPIENTS));
-        campaign.allocateRewards(empty, emptyAmounts);
-
-        address[] memory tooMany = new address[](4);
-        tooMany[0] = schoolA;
-        tooMany[1] = schoolB;
-        tooMany[2] = schoolC;
-        tooMany[3] = makeAddr("schoolD");
-        uint256[] memory tooManyAmounts = new uint256[](4);
-        tooManyAmounts[0] = 2500;
-        tooManyAmounts[1] = 2500;
-        tooManyAmounts[2] = 2500;
-        tooManyAmounts[3] = 2500;
-        vm.expectRevert(abi.encodeWithSelector(Campaign.InvalidBallot.selector, 4, MAX_RECIPIENTS));
-        campaign.allocateRewards(tooMany, tooManyAmounts);
-
-        address[] memory zero = new address[](1);
-        zero[0] = address(0);
-        vm.expectRevert(Vault.ZeroAddress.selector);
-        campaign.allocateRewards(zero, _oneRecipientAmounts());
-    }
-
-    function test_AllocateRewardsFirstGetsRemainderOfAvailable() public {
-        _fundYield(100 ether);
-
-        address[] memory recipients_ = new address[](2);
-        recipients_[0] = schoolA;
-        recipients_[1] = schoolB;
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 0;
-        amounts[1] = 25 ether;
-
-        campaign.allocateRewards(recipients_, amounts);
-
-        assertEq(campaign.shareOf(schoolB), 25 ether);
-        assertEq(campaign.shareOf(schoolA), 75 ether);
-    }
-
-    function test_ClaimAccumulatesAcrossAllocations() public {
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-
-        _fundYield(10 ether);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        vm.warp(block.timestamp + 1 weeks);
-        _fundYield(15 ether);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        assertEq(campaign.shareOf(schoolA), 25 ether);
-
-        vm.prank(schoolA);
-        uint256 paid = campaign.claim(schoolA);
-
-        assertEq(paid, 25 ether);
-        assertEq(token.balanceOf(schoolA), 25 ether);
-        assertEq(campaign.shareOf(schoolA), 0);
-        assertEq(campaign.allocatedYield(), 0);
-    }
-
-    function test_ClaimSkipsZeroSharesAndRevertsWhenNothing() public {
-        _fundYield(5 ether);
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        vm.prank(schoolA);
-        uint256 paid = campaign.claim(schoolA);
-        assertEq(paid, 5 ether);
-
-        vm.expectRevert(Campaign.NothingToClaim.selector);
-        vm.prank(schoolA);
-        campaign.claim(schoolA);
-
-        vm.expectRevert(Campaign.NothingToClaim.selector);
-        vm.prank(schoolB);
-        campaign.claim(schoolB);
-    }
-
-    function test_ClaimPermissionlessPaysRecipientNotCaller() public {
-        _fundYield(9 ether);
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        uint256 bobBefore = token.balanceOf(bob);
-        uint256 schoolBefore = token.balanceOf(schoolA);
-
-        vm.prank(bob);
-        uint256 paid = campaign.claim(schoolA);
-
-        assertEq(paid, 9 ether);
-        assertEq(token.balanceOf(schoolA), schoolBefore + 9 ether);
-        assertEq(token.balanceOf(bob), bobBefore);
-        assertEq(campaign.shareOf(schoolA), 0);
-        assertEq(campaign.allocatedYield(), 0);
-    }
-
-    function test_AllocateRewardsCanRunAgainAsSurplusArrives() public {
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-
-        _fundYield(10 ether);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-        assertEq(campaign.shareOf(schoolA), 10 ether);
-
-        _fundYield(7 ether);
-        assertEq(campaign.unallocatedYield(), 7 ether);
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
-
-        // Prior shares are preserved; new surplus adds on top.
-        assertEq(campaign.shareOf(schoolA), 17 ether);
-        assertEq(campaign.unallocatedYield(), 0);
-        assertEq(campaign.allocatedYield(), 17 ether);
+        campaign.initialize(token, gauge, address(this), reg);
     }
 
     function test_WithdrawPreservesAllocatedYield() public {
@@ -349,9 +127,9 @@ contract CampaignTest is Test {
         uint256 tokenId = campaign.deposit(100 ether);
         _fundYield(20 ether);
 
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-        campaign.allocateRewards(recipients_, _oneRecipientAmounts());
+        bytes32 root = _leaf(0, schoolA, 20 ether);
+        bytes32[] memory proof = new bytes32[](0);
+        campaign.publishMerkleRound(root, 20 ether);
 
         vm.prank(alice);
         campaign.withdraw(tokenId, 100 ether);
@@ -359,8 +137,7 @@ contract CampaignTest is Test {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(token.balanceOf(address(campaign)), 20 ether);
 
-        // Third party can settle schoolA's claim.
-        vm.prank(bob);
+        campaign.settleMerkle(0, 0, schoolA, 20 ether, proof);
         campaign.claim(schoolA);
         assertEq(token.balanceOf(schoolA), 20 ether);
     }
@@ -380,7 +157,7 @@ contract CampaignTest is Test {
     }
 
     function test_CampaignsIsolatePrincipalAndYield() public {
-        Campaign other = Campaign(factory.create(token, gauge, MAX_RECIPIENTS));
+        Campaign other = Campaign(factory.create(token, gauge));
 
         vm.startPrank(alice);
         token.approve(address(other), type(uint256).max);
@@ -390,9 +167,8 @@ contract CampaignTest is Test {
 
         token.mint(address(other), 5 ether);
 
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = schoolA;
-        other.allocateRewards(recipients_, _oneRecipientAmounts());
+        bytes32 root = _leaf(0, schoolA, 5 ether);
+        other.publishMerkleRound(root, 5 ether);
 
         assertEq(factory.registry().amountOf(id1), 100 ether);
         assertEq(factory.registry().vaultOf(id1), address(campaign));
@@ -401,6 +177,7 @@ contract CampaignTest is Test {
         assertEq(campaign.totalPrincipal(), 100 ether);
         assertEq(other.totalPrincipal(), 10 ether);
         assertEq(campaign.unallocatedYield(), 0);
-        assertEq(other.shareOf(schoolA), 5 ether);
+        assertEq(other.allocatedYield(), 5 ether);
+        assertEq(other.unallocatedYield(), 0);
     }
 }

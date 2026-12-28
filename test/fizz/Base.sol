@@ -31,7 +31,6 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
     uint256 internal constant BLOCK_INTERVAL = 12 seconds;
     uint256 internal constant INITIAL_ETH_BALANCE = 1_000 ether;
     uint256 internal constant INITIAL_TOKEN_BALANCE = 10_000 ether;
-    uint256 internal constant MAX_RECIPIENTS = 3;
     uint256 internal constant GAUGE_REWARD_SEED = 500 ether;
 
     // ―――――――――――――――――――――――――― Ghosts ――――――――――――――――――――――――――
@@ -68,7 +67,6 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
     address internal latchedId20;
     address internal latchedRegistry;
     address internal latchedGauge;
-    uint256 internal latchedMaxRecipients;
 
     // ―――――――――――――――――――――――――― Actors ――――――――――――――――――――――――――
 
@@ -119,17 +117,16 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
 
         setupActors();
 
-        // Alice (actors[0]) is the campaign creator so allocateRewards is reachable.
+        // Alice (actors[0]) is the campaign creator so Merkle publish is reachable.
         creator = actors[0];
         vm.prank(creator);
-        campaign = Campaign(factory.create(token, IId20Gauge(address(gauge)), MAX_RECIPIENTS));
+        campaign = Campaign(factory.create(token, IId20Gauge(address(gauge))));
 
         knownCampaigns.add(address(campaign));
         latchedCreator = campaign.creator();
         latchedId20 = address(campaign.id20());
         latchedRegistry = address(campaign.registry());
         latchedGauge = address(campaign.gauge());
-        latchedMaxRecipients = campaign.maxRecipients();
         lastSeenNextId = registry.nextId();
         lastSeenCampaignsCount = factory.campaignsCount(address(token));
 
@@ -238,24 +235,7 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
         return ok;
     }
 
-    /// @dev Mirror Campaign.allocateRewards credit math (index 0 gets remainder).
-    function _expectedAllocationCredits(
-        address[] memory recipients,
-        uint256[] memory amounts,
-        uint256 available
-    ) internal pure returns (uint256[] memory credits) {
-        uint256 length = recipients.length;
-        credits = new uint256[](length);
-        if (length == 0 || available == 0) return credits;
-
-        uint256 distributed;
-        for (uint256 i = length - 1; i != 0; --i) {
-            uint256 remaining = available - distributed;
-            uint256 share = amounts[i];
-            if (share > remaining) share = remaining;
-            credits[i] = share;
-            distributed += share;
-        }
-        credits[0] = available - distributed;
+    function _merkleLeaf(uint256 index, address account, uint256 amount) internal pure returns (bytes32) {
+        return keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
     }
 }

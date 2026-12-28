@@ -49,7 +49,7 @@ Anyone → (BTC/MEZO) Ledger `depositErc20` → wrap ERC-1155 → Id20 `transfer
 | Caller | Anyone |
 | Parameters | `id20_` (user-controlled), `gauge_` (user-controlled), `maxRecipients_` (user-controlled) |
 | Call chain | `→ Clones.clone → Campaign.initialize → PositionRegistry.registerCampaign → gauge.activate` |
-| State modified | `isCampaign[campaign]`, `_campaignsById20[id20]`; clone: `initialized`, `id20`, `registry`, `gauge`, `maxRecipients`, `creator` |
+| State modified | `isCampaign[campaign]`, `_campaignsById20[id20]`; clone: `initialized`, `asset`, `registry`, `gauge`, `maxRecipients`, `creator` |
 | Value flow | None (clone setup) |
 | Reentrancy guard | no (initialize path has no nonReentrant; gauge.activate external) |
 
@@ -72,9 +72,9 @@ Anyone → (BTC/MEZO) Ledger `depositErc20` → wrap ERC-1155 → Id20 `transfer
 | Visibility | external, nonReentrant |
 | Caller | Sponsor (any address with Id20 + approval) |
 | Parameters | `amount` (user-controlled) |
-| Call chain | `→ id20.safeTransferFrom → PositionRegistry.mint → totalPrincipal +=` |
+| Call chain | `→ asset.safeTransferFrom → PositionRegistry.mint → totalPrincipal +=` |
 | State modified | `totalPrincipal`; registry `_amountOf`, `_vaultOf`, `nextId`, ERC721 ownership |
-| Value flow | Id20: sponsor → Campaign |
+| Value flow | ERC-20: sponsor → Campaign |
 | Reentrancy guard | yes |
 
 ### `Campaign.claimGaugeRewards()`
@@ -128,7 +128,7 @@ Anyone → (BTC/MEZO) Ledger `depositErc20` → wrap ERC-1155 → Id20 `transfer
 | Visibility | external, nonReentrant; `ownerOf(tokenId) == msg.sender` |
 | Caller | Current mPOS owner |
 | Parameters | `tokenId` (user-controlled), `amount` (user-controlled) |
-| Call chain | `→ registry.reduceAmount → totalPrincipal -= → id20.safeTransfer → solvency check` |
+| Call chain | `→ registry.reduceAmount → totalPrincipal -= → asset.safeTransfer → solvency check` |
 | State modified | `totalPrincipal`; registry `_amountOf` / burn |
 | Value flow | Id20: Campaign → sponsor |
 | Reentrancy guard | yes |
@@ -158,7 +158,7 @@ Anyone → (BTC/MEZO) Ledger `depositErc20` → wrap ERC-1155 → Id20 `transfer
 | Parameters | `to` (sponsor), `amount` (deposit amount) |
 | Call chain | `→ _safeMint → _amountOf / _vaultOf writes` |
 | State modified | `nextId`, `_amountOf`, `_vaultOf`, ERC721 |
-| Value flow | None (Id20 already pulled by Vault) |
+| Value flow | None (ERC-20 already pulled by Vault) |
 | Reentrancy guard | no |
 
 #### `PositionRegistry.reduceAmount()`
@@ -190,7 +190,7 @@ None. No `Ownable`, `AccessControl`, pause, or upgrade admin. Privileged surface
 | Visibility | external; one-shot (`!initialized`); `NotClone` on implementation |
 | Caller | `CampaignFactory` in the same transaction as `create` / `createDeterministic` |
 | Parameters | `id20_`, `gauge_`, `maxRecipients_`, `creator_`, `registry_` (factory-provided; `creator_ = factory msg.sender`) |
-| Call chain | `→ _setId20 / _setRegistry / _setGauge → _requireGaugeId20 → _activateGauge` |
-| State modified | `initialized`, `id20`, `registry`, `gauge`, `maxRecipients`, `creator` |
+| Call chain | `→ _setAsset / _setRegistry / _setGauge → _requireGaugeId20 → _activateGauge` |
+| State modified | `initialized`, `asset`, `registry`, `gauge`, `maxRecipients`, `creator` |
 | Value flow | None |
 | Reentrancy guard | no |

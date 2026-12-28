@@ -7,32 +7,28 @@ Foundry workspace for **Mezucate** smart contracts: factory-deployed Campaign cl
 ```
 CampaignFactory
 ├── PositionRegistry (shared ERC721 mPOS — principal source of truth)
-└── Campaign clones (per Id20 + maxRecipients; creator = factory caller)
-    ├── Vault (Id20 custody + totalPrincipal; mint/reduce via registry)
+└── Campaign clones (per Id20 + gauge; creator = factory caller)
+    ├── Vault (ERC-20 custody + totalPrincipal; mint/reduce via registry)
     └── Id20Interactions (abstract gauge read/write)
 ```
 
 - **`PositionRegistry`**: shared per-deposit NFTs; `amountOf` / `vaultOf` hold principal; transferable; no lock epochs
-- **`Vault`**: pulls Id20 on `deposit` (mints NFT), `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`
+- **`Vault`**: generic ERC-20 custody. Pulls `asset` on `deposit` (mints NFT) and `donate` (surplus only); `withdraw(tokenId, amount)` reduces/burns; keeps `totalPrincipal` + `accruedYield`. Campaign wires its Id20 into Vault `asset` and exposes `id20()` for that token.
 - **`Id20Interactions`**: abstract Id20 gauge wiring — match check, activate, claimable, claim. Claimable prefers `accountState.claimableReward` (mainnet) and falls back to legacy `accountMetadata.earned` (Mezo testnet), soft-returning `0` if both views fail (same dual-ABI pattern as Horizon `Vault.claimableRewards`)
-- **`Campaign`**: EIP-1167 clone extending both; creator yield allocation + recipient-balance claims
-- **`maxRecipients`**: set at campaign create, `1…64`; max length of an `allocateRewards` recipient list
-- **`creator`**: factory `create` / `createDeterministic` caller; sole allocator
+- **`Campaign`**: EIP-1167 clone extending both; Merkle rounds for mass seats (`docs/mass-reward-allocations.md`). Pre-Merkle clones keep ballot `allocateRewards` / `shareOf` / `claim`.
+- **`creator`**: factory `create` / `createDeterministic` caller; sole Merkle publisher
 - Withdrawals keep `allocatedYield` reserved via `_solvencyFloor`
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this campaign's gauge accrual into the vault
 - Yield flow:
-  - creator `allocateRewards(recipients, amounts)` assigns **all unallocated yield** to recipient balances (may repeat as new surplus arrives)
-  - `shareOf(recipient)` accumulates across allocations and is independent of epoch
-  - indices `n-1..1` get `amounts[i]` (capped by remaining available yield); **index 0 always gets the remainder** (`amounts[0]` unused)
-  - duplicates are allowed within one call (shares accumulate); allocation does not use creator principal
-  - each nonzero credit emits `YieldAllocated(recipient, amount)`; anyone may call permissionless `claim(recipient)` to pull that address’s full recorded `shareOf` (Id20 always paid to `recipient`), emitting `YieldClaimed(recipient, amount)`
+  - creator `publishMerkleRound(root, totalAmount)` reserves yield for an OZ StandardMerkleTree of `(index, account, amount)` leaves; anyone may `settleMerkle` / `settleMerkleBatch` to credit `claimable[account]`; anyone may `claim(account)` to pay the accumulated balance; creator may `reclaimMerkleRemainder` to unlock unsettled reserved yield and deactivate the round. Design: [`docs/mass-reward-allocations.md`](./docs/mass-reward-allocations.md)
+  - Existing Matsnet clones are immutable; leftover `shareOf` is claimed with the legacy ABI against those addresses.
 
 ### Product trust boundaries
 
-- **Donation-sensitive surplus (intentional):** Accrued yield is `Id20.balanceOf(campaign) - totalPrincipal`. Any unsolicited Id20 transfer into a campaign increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
+- **Donation-sensitive surplus (intentional):** Accrued yield is `asset.balanceOf(vault) - totalPrincipal`. Any unsolicited ERC-20 transfer into a vault increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. `deposit` and `donate` credit tokens actually received, so a fee-on-transfer ERC-20 cannot book more principal or surplus than the vault holds. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
 - **Permissionless create:** Factory `create` is open; the on-chain `creator` is the factory caller. Off-chain campaign names/descriptions are free-form and do not prove affiliation with a Mezo/Aurove project.
-- **Claims:** `claim(recipient)` is permissionless but always pays Id20 to `recipient` (never the caller).
+- **Claims:** `settleMerkle` credits `claimable[account]` without transferring. Permissionless `claim(account)` pays the accumulated Id20 to `account` (never the caller). Legacy clones still use permissionless `claim(recipient)` for ballot `shareOf`.
 
 ## Develop
 
@@ -44,7 +40,7 @@ pnpm compile   # Hardhat artifacts + typechain (ethers-v6)
 
 ```bash
 # Foundry (optional campaign create via env)
-ID20=0x… ID20_GAUGE=0x… MAX_RECIPIENTS=8 \
+ID20=0x… ID20_GAUGE=0x… \
   forge script script/DeployCampaign.s.sol --rpc-url $RPC --broadcast
 ```
 
@@ -91,13 +87,15 @@ Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `Positio
 
 ### Deployed Mezo testnet
 
-Factory wave on Matsnet (**chainId 31611**). Explorer: https://explorer.test.mezo.org
+Merkle factory wave on Matsnet (**chainId 31611**, deploy block 17787132, tx `0xf6d956fbfb258ebb4eae688a139ce844ffdc8ecc994dc493ccfab9f11bccacd9`). Explorer: https://explorer.test.mezo.org
 
 | Contract | Address |
 |----------|---------|
-| CampaignFactory | [`0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A`](https://explorer.test.mezo.org/address/0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A) |
-| Campaign implementation | [`0x39B712922279D45ea09c90A6E662FE4Df5be8f76`](https://explorer.test.mezo.org/address/0x39B712922279D45ea09c90A6E662FE4Df5be8f76) |
-| PositionRegistry | [`0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6`](https://explorer.test.mezo.org/address/0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6) |
+| CampaignFactory | [`0x82Af833Ac143F3D3A3Bb9c55426a53a8416589C7`](https://explorer.test.mezo.org/address/0x82Af833Ac143F3D3A3Bb9c55426a53a8416589C7) |
+| Campaign implementation | [`0xdc7FBEe504bdFcAA880da8315970f27288711Bd1`](https://explorer.test.mezo.org/address/0xdc7FBEe504bdFcAA880da8315970f27288711Bd1) |
+| PositionRegistry | [`0x31B31cDc706F436d272a98D42B3B3a7E174172CB`](https://explorer.test.mezo.org/address/0x31B31cDc706F436d272a98D42B3B3a7E174172CB) |
+
+Prior ballot factory remains live for leftover `shareOf` claims: `CampaignFactory` [`0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A`](https://explorer.test.mezo.org/address/0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A), implementation [`0x39B712922279D45ea09c90A6E662FE4Df5be8f76`](https://explorer.test.mezo.org/address/0x39B712922279D45ea09c90A6E662FE4Df5be8f76), registry [`0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6`](https://explorer.test.mezo.org/address/0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6).
 
 Artifacts: `deployments/testnet/`. Mainnet `deployments/mainnet/` is reserved for the Month 3 Ignition milestone — production dApp stays on testnet until then.
 

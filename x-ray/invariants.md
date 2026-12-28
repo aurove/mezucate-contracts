@@ -48,10 +48,10 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 `if (vault != address(this)) revert WrongVault(...)` · `Vault.sol:78` · Position must have been minted by this Campaign vault
 
 #### G-14
-`if (balance < floor) revert Insolvency(balance, totalPrincipal)` · `Vault.sol:93` · Post-withdraw Id20 balance must cover `_solvencyFloor()` (Campaign: `totalPrincipal + allocatedYield`)
+`if (balance < floor) revert Insolvency(balance, totalPrincipal)` · `Vault.sol:93` · Post-withdraw ERC-20 balance must cover `_solvencyFloor()` (Campaign: `totalPrincipal + allocatedYield`)
 
 #### G-15
-`if (address(id20_) == address(0)) revert ZeroAddress()` · `Vault.sol:106` · One-shot Id20 wiring rejects null
+`if (address(asset_) == address(0)) revert ZeroAddress()` · `Vault.sol:106` · One-shot ERC-20 wiring rejects null
 
 #### G-16
 `if (address(registry_) == address(0)) revert ZeroAddress()` · `Vault.sol:112` · One-shot registry wiring rejects null
@@ -60,7 +60,7 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 `if (address(gauge_) == address(0)) revert InvalidGauge()` · `Id20Interactions.sol:20` · One-shot gauge wiring rejects null
 
 #### G-18
-`if (gaugeToken != id20_) revert GaugeMismatch(id20_, gaugeToken)` · `Id20Interactions.sol:27` · Gauge must index the same Id20 the vault custodies
+`if (gaugeToken != id20_) revert GaugeMismatch(id20_, gaugeToken)` · `Id20Interactions.sol:27` · Gauge must index the same ERC-20 the vault custodies as `asset`
 
 #### G-19
 `if (_gaugeClaimable() == 0) revert NoGaugeRewards()` · `Id20Interactions.sol:42` · Harvest reverts when gauge reports nothing claimable
@@ -120,7 +120,7 @@ Per-call preconditions. Heading IDs below (`G-N`) are anchor targets from x-ray.
 
 > `creator` and `id20` / `gauge` / `registry` are set once at initialize and never rewritten
 
-**Derivation** — edge: one-shot writes at `Campaign.sol:78-83` / `_setId20` / `_setRegistry` / `_setGauge`; no setters afterward.
+**Derivation** — edge: one-shot writes at `Campaign.sol:78-83` / `_setAsset` / `_setRegistry` / `_setGauge`; no setters afterward.
 
 **If violated** — Allocator or asset identity could change under live deposits.
 
@@ -170,7 +170,7 @@ On-chain: **Yes**
 
 On-chain: **Yes**
 
-> After every successful `withdraw`, `id20.balanceOf(campaign) ≥ totalPrincipal + allocatedYield`
+> After every successful `withdraw`, `asset.balanceOf(campaign) ≥ totalPrincipal + allocatedYield`
 
 **Caller side** — `Vault.sol:91-93` checks `balance ≥ _solvencyFloor()`; Campaign overrides floor at `Campaign.sol:178-180`
 
@@ -186,9 +186,9 @@ On-chain: **No**
 
 > `accruedYield()` / `unallocatedYield()` reflect only protocol-earned surplus (gauge claims), not arbitrary Id20 donations
 
-**Caller side** — `Vault.sol:46-52` uses raw `id20.balanceOf(this) − totalPrincipal`; `Campaign.sol:91-98` feeds that into allocation
+**Caller side** — `Vault.sol:46-52` uses raw `asset.balanceOf(this) − totalPrincipal`; `Campaign.sol:91-98` feeds that into allocation
 
-**Callee side** — Any address can `id20.transfer(campaign, amount)` outside deposit; also `claimGaugeRewards` adds balance without minting principal
+**Callee side** — Any address can `asset.transfer(campaign, amount)` outside deposit; also `claimGaugeRewards` adds balance without minting principal
 
 **If violated** — Donated Id20 becomes creator-allocatable surplus; sponsors cannot reclaim donations as principal.
 

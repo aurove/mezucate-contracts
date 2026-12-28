@@ -20,7 +20,6 @@ import {MainnetForkFixture} from "./MainnetForkFixture.sol";
 /// @dev Opt-in: `FORK_TESTS=1 forge test --match-path 'test/fork/*' -vvv`
 ///      Inherits ERC1155Holder so Ledger can mint tranche shares to this contract when needed.
 contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
-    uint256 internal constant MAX_RECIPIENTS = 3;
     uint256 internal constant EPOCH = 1 weeks;
 
     CampaignFactory internal factory;
@@ -68,10 +67,12 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
     function _runFullFlow(uint8 variant) internal {
         // Pre-wrap all Id20 before any warps: alice principal + funder surplus/gauge budget.
         // Repeated Earn deposits after warp underflow inside the live Vault with shimmed BTC/MEZO.
-        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) = _earnDepositAndWrap(variant, alice, 200 ether);
+        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) =
+            _earnDepositAndWrap(variant, alice, 200 ether);
         _earnDepositAndWrap(variant, funder, 50 ether);
 
-        Campaign campaign = Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge)), MAX_RECIPIENTS));
+        Campaign campaign =
+            Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge))));
         assertTrue(factory.isCampaign(address(campaign)));
         assertEq(campaign.creator(), address(this));
         assertEq(address(campaign.gauge()), address(gauge));
@@ -123,25 +124,24 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         // Weight activates on the next weekly epoch for gauge accounting.
         vm.warp(block.timestamp + EPOCH + 1);
 
-        // --- surplus allocate / claim (donation path) ---
+        // --- surplus Merkle publish / claim (donation path) ---
         _donateSurplus(address(campaign), IERC20(address(id20)), funder, 20 ether);
         assertEq(campaign.accruedYield(), 20 ether);
         assertEq(campaign.unallocatedYield(), 20 ether);
 
-        address[] memory recipients = new address[](2);
-        recipients[0] = schoolA;
-        recipients[1] = schoolB;
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 0; // remainder to index 0
-        amounts[1] = 7 ether;
+        bytes32 leafA = _merkleLeaf(0, schoolA, 13 ether);
+        bytes32 leafB = _merkleLeaf(1, schoolB, 7 ether);
+        bytes32 root = _hashPair(leafA, leafB);
+        bytes32[] memory proofA = new bytes32[](1);
+        proofA[0] = leafB;
+        bytes32[] memory proofB = new bytes32[](1);
+        proofB[0] = leafA;
 
         vm.expectRevert(abi.encodeWithSelector(Campaign.OnlyCreator.selector, alice));
         vm.prank(alice);
-        campaign.allocateRewards(recipients, amounts);
+        campaign.publishMerkleRound(root, 20 ether);
 
-        campaign.allocateRewards(recipients, amounts);
-        assertEq(campaign.shareOf(schoolB), 7 ether);
-        assertEq(campaign.shareOf(schoolA), 13 ether); // remainder
+        campaign.publishMerkleRound(root, 20 ether);
         assertEq(campaign.unallocatedYield(), 0);
         assertEq(campaign.allocatedYield(), 20 ether);
 
@@ -156,7 +156,18 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(id20.balanceOf(address(campaign)), 20 ether);
 
-        // Permissionless: bob can settle schoolA; schoolB self-claims.
+        // Permissionless: bob can settle schoolA; schoolB self-settles then both claim.
+        vm.prank(bob);
+        uint256 settledA = campaign.settleMerkle(0, 0, schoolA, 13 ether, proofA);
+        assertEq(settledA, 13 ether);
+        assertEq(campaign.claimable(schoolA), 13 ether);
+        assertEq(id20.balanceOf(schoolA), 0);
+
+        vm.prank(schoolB);
+        uint256 settledB = campaign.settleMerkle(0, 1, schoolB, 7 ether, proofB);
+        assertEq(settledB, 7 ether);
+        assertEq(campaign.allocatedYield(), 20 ether);
+
         vm.prank(bob);
         uint256 paidA = campaign.claim(schoolA);
         assertEq(paidA, 13 ether);
@@ -176,26 +187,28 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         vm.stopPrank();
         assertEq(campaign.totalPrincipal(), 10 ether);
 
-        // --- re-allocate as surplus arrives across time ---
+        // --- publish another Merkle round as surplus arrives across time ---
         _donateSurplus(address(campaign), IERC20(address(id20)), funder, 5 ether);
-        address[] memory one = new address[](1);
-        one[0] = schoolA;
-        uint256[] memory zeroAmt = new uint256[](1);
-        zeroAmt[0] = 0;
-        campaign.allocateRewards(one, zeroAmt);
-        assertEq(campaign.shareOf(schoolA), 5 ether);
+        bytes32 round1Root = _merkleLeaf(0, schoolA, 5 ether);
+        bytes32[] memory emptyProof = new bytes32[](0);
+        campaign.publishMerkleRound(round1Root, 5 ether);
+        assertEq(campaign.allocatedYield(), 5 ether);
 
-        // Warp a week (gauge epoch cadence); recipient balances remain cumulative.
+        // Warp a week (gauge epoch cadence); unclaimed reserved yield stays locked.
         uint256 beforeWarp = block.timestamp;
         vm.warp(beforeWarp + EPOCH + 1);
         _donateSurplus(address(campaign), IERC20(address(id20)), funder, 3 ether);
-        campaign.allocateRewards(one, zeroAmt);
-        assertEq(campaign.shareOf(schoolA), 8 ether);
+        bytes32 round2Root = _merkleLeaf(0, schoolA, 3 ether);
+        campaign.publishMerkleRound(round2Root, 3 ether);
+        assertEq(campaign.allocatedYield(), 8 ether);
 
         uint256 schoolBefore = id20.balanceOf(schoolA);
         vm.prank(alice);
-        uint256 paidMulti = campaign.claim(schoolA);
-        assertEq(paidMulti, 8 ether);
+        campaign.settleMerkle(1, 0, schoolA, 5 ether, emptyProof);
+        campaign.settleMerkle(2, 0, schoolA, 3 ether, emptyProof);
+        assertEq(campaign.claimable(schoolA), 8 ether);
+        uint256 paidAccumulated = campaign.claim(schoolA);
+        assertEq(paidAccumulated, 8 ether);
         assertEq(id20.balanceOf(schoolA), schoolBefore + 8 ether);
 
         // --- claimGaugeRewards (best-effort against live gauge) ---
@@ -216,18 +229,19 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
     }
 
     function _runFactoryAndIsolation(uint8 variant) internal {
-        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) = _earnDepositAndWrap(variant, alice, 80 ether);
+        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) =
+            _earnDepositAndWrap(variant, alice, 80 ether);
         _earnDepositAndWrap(variant, funder, 5 ether);
 
         bytes32 salt = keccak256(abi.encodePacked("mezucate-e2e", variant, block.number, variant));
         address predicted = factory.predictAddress(salt);
         Campaign a = Campaign(
-            factory.createDeterministic(IERC20(address(id20)), IId20Gauge(address(gauge)), MAX_RECIPIENTS, salt)
+            factory.createDeterministic(IERC20(address(id20)), IId20Gauge(address(gauge)), salt)
         );
         assertEq(address(a), predicted);
         assertTrue(factory.isCampaign(address(a)));
 
-        Campaign b = Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge)), MAX_RECIPIENTS));
+        Campaign b = Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge))));
         assertTrue(factory.isCampaign(address(b)));
         assertGe(factory.campaignsCount(address(id20)), 2);
 
@@ -244,5 +258,17 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         _donateSurplus(address(a), IERC20(address(id20)), funder, 5 ether);
         assertEq(a.accruedYield(), 5 ether);
         assertEq(b.accruedYield(), 0);
+    }
+
+    function _merkleLeaf(uint256 index, address account, uint256 amount)
+        internal
+        pure
+        returns (bytes32)
+    {
+        return keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
+    }
+
+    function _hashPair(bytes32 a, bytes32 b) internal pure returns (bytes32) {
+        return a < b ? keccak256(abi.encodePacked(a, b)) : keccak256(abi.encodePacked(b, a));
     }
 }

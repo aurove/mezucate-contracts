@@ -1,5 +1,5 @@
 {
-  "address": "0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6",
+  "address": "0x31B31cDc706F436d272a98D42B3B3a7E174172CB",
   "abi": [
     {
       "inputs": [
@@ -739,10 +739,10 @@
       "type": "function"
     }
   ],
-  "numDeployments": 1,
+  "numDeployments": 2,
   "linkedData": {
     "contractName": "PositionRegistry",
     "sourceName": "src/PositionRegistry.sol",
-    "factory": "0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A"
+    "factory": "0x82Af833Ac143F3D3A3Bb9c55426a53a8416589C7"
   }
 }

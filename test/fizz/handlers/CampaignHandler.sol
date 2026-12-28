@@ -56,33 +56,32 @@ abstract contract CampaignHandler is Properties {
         campaign_claimGaugeRewards();
     }
 
-    function campaign_allocateRewards_clamped(uint256 recipientSeed, uint256 amountSeed) public {
+    function campaign_publishMerkleRound_clamped(uint256 recipientSeed, uint256 amountSeed) public {
         uint256 available = campaign.unallocatedYield();
         if (available == 0) return;
+        address recipient = actors[recipientSeed % actors.length];
+        uint256 amount = clampBetween(amountSeed, 1, available);
+        campaign_publishMerkleRound(recipient, amount);
+    }
 
-        uint256 length = clampBetween(recipientSeed, 1, campaign.maxRecipients());
-        address[] memory recipients = new address[](length);
-        uint256[] memory amounts = new uint256[](length);
-
-        uint256 remaining = available;
-        for (uint256 i; i < length; i++) {
-            recipients[i] = actors[(recipientSeed + i) % actors.length];
-            if (i == 0) {
-                amounts[i] = 0; // unused; index 0 gets remainder
-            } else {
-                uint256 share = remaining == 0 ? 0 : clampBetween(amountSeed + i, 0, remaining);
-                amounts[i] = share;
-                remaining -= share;
-            }
-        }
-
-        campaign_allocateRewards(recipients, amounts);
+    function campaign_claimMerkle_clamped(uint256 actorSeed, uint256 roundSeed) public {
+        setCurrentActor(actorSeed);
+        uint256 count = campaign.merkleRoundCount();
+        if (count == 0) return;
+        uint256 roundId = roundSeed % count;
+        (bytes32 root, uint256 total, uint256 claimed, bool active) = campaign.merkleRounds(roundId);
+        if (!active || total == 0 || claimed >= total) return;
+        address recipient = actors[roundSeed % actors.length];
+        uint256 amount = total - claimed;
+        if (campaign.isMerkleClaimed(roundId, 0)) return;
+        if (root != _merkleLeaf(0, recipient, amount) && claimed != 0) return;
+        campaign_claimMerkle(roundId, recipient, amount);
     }
 
     function campaign_claim_clamped(uint256 actorSeed, uint256 recipientSeed) public {
         setCurrentActor(actorSeed);
         address recipient = actors[recipientSeed % actors.length];
-        if (campaign.shareOf(recipient) == 0) return;
+        if (campaign.claimable(recipient) == 0) return;
         campaign_claim(recipient);
     }
 
@@ -116,9 +115,11 @@ abstract contract CampaignHandler is Properties {
         campaign_depositWithdrawRoundTrip(amount);
     }
 
-    function campaign_depositWithdrawRoundTripN_clamped(uint256 actorSeed, uint256 amount, uint256 n)
-        public
-    {
+    function campaign_depositWithdrawRoundTripN_clamped(
+        uint256 actorSeed,
+        uint256 amount,
+        uint256 n
+    ) public {
         setCurrentActor(actorSeed);
         uint256 balance = token.balanceOf(actor);
         if (balance == 0) return;
@@ -143,9 +144,11 @@ abstract contract CampaignHandler is Properties {
         campaign_withdrawRedepositRoundTrip(tokenId, amount);
     }
 
-    function campaign_partialDepositWithdraw_clamped(uint256 actorSeed, uint256 amount, uint256 withdrawSeed)
-        public
-    {
+    function campaign_partialDepositWithdraw_clamped(
+        uint256 actorSeed,
+        uint256 amount,
+        uint256 withdrawSeed
+    ) public {
         setCurrentActor(actorSeed);
         uint256 balance = token.balanceOf(actor);
         if (balance == 0) return;
@@ -154,11 +157,11 @@ abstract contract CampaignHandler is Properties {
         campaign_partialDepositWithdraw(amount, y);
     }
 
-    function campaign_allocateClaimFullRoundTrip_clamped(uint256 recipientSeed) public {
+    function campaign_merklePublishClaimFullRoundTrip_clamped(uint256 recipientSeed) public {
         uint256 available = campaign.unallocatedYield();
         if (available == 0) return;
         address recipient = actors[recipientSeed % actors.length];
-        campaign_allocateClaimFullRoundTrip(recipient);
+        campaign_merklePublishClaimFullRoundTrip(recipient);
     }
 
     // ―――――――――――――――――――― Negative probes ―――――――――――――――――――――――
@@ -242,47 +245,59 @@ abstract contract CampaignHandler is Properties {
 
         property_claimGaugeRewardsOnlyBoostsSurplus(claimed);
         property_claimGaugeUnallocatedWeaklyIncreases();
-        property_claimGaugeLeavesShareOfUnchanged();
+        property_claimGaugeLeavesAllocatedUnchanged();
         property_harvestDoesNotPayCaller();
         property_gaugeClaimCreditsMatchBalance(claimed);
         property_allocatedYieldDirection(0);
     }
 
-    function campaign_allocateRewards(address[] memory recipients_, uint256[] memory amounts)
-        public
-        asCreator
-    {
+    function campaign_publishMerkleRound(address recipient, uint256 amount) public asCreator {
         uint256 availableBefore = campaign.unallocatedYield();
-        if (availableBefore == 0) return;
-        if (recipients_.length == 0 || recipients_.length > campaign.maxRecipients()) return;
-        if (amounts.length != recipients_.length) return;
+        if (availableBefore == 0 || amount == 0 || amount > availableBefore) return;
 
-        // Remap fuzzer addresses onto actors so GL-03 share sums stay closed.
-        for (uint256 i; i < recipients_.length; i++) {
-            recipients_[i] = toActor(recipients_[i]);
-        }
+        recipient = toActor(recipient);
+        bytes32 root = _merkleLeaf(0, recipient, amount);
 
         snapshotBefore();
-        campaign.allocateRewards(recipients_, amounts);
+        uint256 roundId = campaign.publishMerkleRound(root, amount);
         snapshotAfter();
 
-        ghosts.totalAllocated += availableBefore;
+        ghosts.totalAllocated += amount;
+        allocatedTo[recipient] += amount;
+        // roundId is sequential; properties read merkleRoundCount after publish.
 
-        uint256[] memory credits =
-            _expectedAllocationCredits(recipients_, amounts, availableBefore);
-        for (uint256 i; i < recipients_.length; i++) {
-            allocatedTo[recipients_[i]] += credits[i];
-        }
-
-        property_allocateConsumesAllUnallocated(availableBefore);
+        property_publishReservesUnallocated(amount);
         property_allocateLeavesCustodyUnchanged();
-        property_allocateOnlyAccumulatesShares();
-        property_allocateIndex0Remainder(recipients_, amounts, availableBefore);
-        property_allocateCannotAmplify(recipients_, amounts, availableBefore);
         property_allocatedYieldDirection(1);
     }
 
+    function campaign_claimMerkle(uint256 roundId, address recipient, uint256 amount)
+        public
+        asActor
+    {
+        if (amount == 0) return;
+        if (campaign.isMerkleClaimed(roundId, 0)) return;
+        (bytes32 root,,, bool active) = campaign.merkleRounds(roundId);
+        if (!active) return;
+        if (root != _merkleLeaf(0, recipient, amount)) return;
+
+        bytes32[] memory proof = new bytes32[](0);
+        uint256 claimableBefore = campaign.claimable(recipient);
+        snapshotBefore();
+        uint256 settled = campaign.settleMerkle(roundId, 0, recipient, amount, proof);
+        snapshotAfter();
+
+        property_merkleSettleCreditsClaimable(recipient, claimableBefore, settled);
+        property_merkleClaimIdempotent(roundId, recipient, amount);
+        property_harvestSandwichCannotStealPrincipal();
+
+        campaign_claim(recipient);
+    }
+
     function campaign_claim(address recipient) public asActor {
+        uint256 amount = campaign.claimable(recipient);
+        if (amount == 0) return;
+
         uint256 recipientBalBefore = token.balanceOf(recipient);
         snapshotBefore();
         uint256 total = campaign.claim(recipient);
@@ -294,10 +309,8 @@ abstract contract CampaignHandler is Properties {
         }
 
         property_claimConservation(total, recipient, recipientBalBefore);
-        property_cannotClaimOthersShares(recipient);
         property_claimCannotUnderflowFloor(total);
         property_allocatedYieldDirection(-1);
-        property_claimIdempotent(recipient);
         property_harvestSandwichCannotStealPrincipal();
     }
 
@@ -365,41 +378,32 @@ abstract contract CampaignHandler is Properties {
         property_partialDepositWithdraw(balBefore, balAfter, x, y, tokenId);
     }
 
-    function campaign_allocateClaimFullRoundTrip(address recipient) public {
+    function campaign_merklePublishClaimFullRoundTrip(address recipient) public {
         uint256 availableBefore = campaign.unallocatedYield();
         if (availableBefore == 0) return;
 
         recipient = toActor(recipient);
         uint256 ayBefore = campaign.allocatedYield();
-        // Prior unclaimed share (claim settles priorShare + this allocation).
-        uint256 priorShare = campaign.shareOf(recipient);
-
-        address[] memory recipients_ = new address[](1);
-        recipients_[0] = recipient;
-        uint256[] memory amounts = new uint256[](1);
-        amounts[0] = 0;
+        bytes32 root = _merkleLeaf(0, recipient, availableBefore);
 
         vm.prank(creator);
-        campaign.allocateRewards(recipients_, amounts);
+        uint256 roundId = campaign.publishMerkleRound(root, availableBefore);
         ghosts.totalAllocated += availableBefore;
         allocatedTo[recipient] += availableBefore;
 
-        uint256 paidSum;
-        uint256 share = campaign.shareOf(recipient);
-        if (share > 0) {
-            // Permissionless: a different actor may settle the recipient's claim.
-            address settler = actors[0] == recipient && actors.length > 1 ? actors[1] : actors[0];
-            vm.prank(settler);
-            uint256 paid = campaign.claim(recipient);
-            paidSum += paid;
-            ghosts.claimedYield += paid;
-            if (recipient == creator) {
-                ghosts.creatorClaimedYield += paid;
-            }
+        address settler = actors[0] == recipient && actors.length > 1 ? actors[1] : actors[0];
+        bytes32[] memory proof = new bytes32[](0);
+        vm.prank(settler);
+        campaign.settleMerkle(roundId, 0, recipient, availableBefore, proof);
+        vm.prank(settler);
+        uint256 paid = campaign.claim(recipient);
+        ghosts.claimedYield += paid;
+        if (recipient == creator) {
+            ghosts.creatorClaimedYield += paid;
         }
 
-        property_allocateClaimFullRoundTrip(availableBefore, paidSum, ayBefore, priorShare);
-        property_allocateClaimRestoresAllocatedState(ayBefore, availableBefore, paidSum);
+        property_allocateClaimFullRoundTrip(availableBefore, paid, ayBefore, 0);
+        property_allocateClaimRestoresAllocatedState(ayBefore, availableBefore, paid);
         property_harvestSandwichCannotStealPrincipal();
     }
 }

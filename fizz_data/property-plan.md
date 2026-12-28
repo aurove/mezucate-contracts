@@ -23,7 +23,7 @@
 | GL-09 | property_balanceGhostCustody | `balance == deposited - withdrawn + gaugeClaimed + donated - claimedYield` | HIGH_LEVEL | SHOULD-HOLD | Pattern-B external custody reconstruction for harness Id20 paths | HIGH | CON-16 |
 | GL-10 | property_yieldSurplusDecomposition | When `accrued >= allocated`: `unallocated + allocated == accrued`; else `unallocated == 0` | HIGH_LEVEL | SHOULD-HOLD | Closed-form `unallocatedYield()` implementation | HIGH | SPEC-05 |
 | GL-11 | property_claimCannotEatPrincipal | After any op: `balance >= totalPrincipal` | HIGH_LEVEL | SHOULD-HOLD | Surplus sits above principal; claims pay only recorded shares (I-2 / E-1 converse) | HIGH | ADV-08 |
-| GL-12 | property_id20Wired | After init: `campaign.id20() != 0` and equals harness `token` | VALID_STATE | SHOULD-HOLD | `_setId20` rejects zero; I-5 one-shot latch | MEDIUM | SPEC-03 |
+| GL-12 | property_id20Wired | After init: `campaign.id20() != 0` and equals harness `token` | VALID_STATE | SHOULD-HOLD | `_setAsset` rejects zero; I-5 one-shot latch | MEDIUM | SPEC-03 |
 | GL-13 | property_gaugeMatchesId20 | `gauge.id20() == address(campaign.id20())` | VALID_STATE | SHOULD-HOLD | `_requireGaugeId20` at initialize; I-5 latches | MEDIUM | SPEC-14 |
 | GL-14 | property_nextIdMonotonic | `registry.nextId()` never decreases across calls | VARIABLE_TRANSITION | SHOULD-HOLD | Mint only does `nextId = tokenId + 1`; no decrement | HIGH | VT-01 |
 | GL-15 | property_initializedSticky | Once true, `initialized` stays true; primary campaign always initialized post-setup | VALID_STATE | SHOULD-HOLD | I-4: `AlreadyInitialized` then latch; no reverse path | HIGH | VT-02, VS-05 |

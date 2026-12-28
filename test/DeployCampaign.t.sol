@@ -27,7 +27,6 @@ contract DeployCampaignScriptTest is Test {
         MockId20Gauge gauge = new MockId20Gauge(token);
         vm.setEnv("ID20", vm.toString(address(token)));
         vm.setEnv("ID20_GAUGE", vm.toString(address(gauge)));
-        vm.setEnv("MAX_RECIPIENTS", "3");
         vm.setEnv("SALT", vm.toString(bytes32(0)));
 
         (CampaignFactory factoryCreate, address campaignCreate) = script.run();
@@ -37,7 +36,6 @@ contract DeployCampaignScriptTest is Test {
         assertEq(Campaign(campaignCreate).creator(), DEFAULT_SENDER);
 
         bytes32 salt = keccak256("deploy-campaign-salt");
-        vm.setEnv("MAX_RECIPIENTS", "8");
         vm.setEnv("SALT", vm.toString(salt));
 
         (CampaignFactory factoryDet, address campaignDet) = script.run();
