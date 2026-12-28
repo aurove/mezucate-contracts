@@ -87,13 +87,15 @@ Unit tests live under `test/` (`Campaign`, `Vault`, `Id20Interactions`, `Positio
 
 ### Deployed Mezo testnet
 
-Factory wave on Matsnet (**chainId 31611**). Explorer: https://explorer.test.mezo.org
+Merkle factory wave on Matsnet (**chainId 31611**, deploy block 17787132, tx `0xf6d956fbfb258ebb4eae688a139ce844ffdc8ecc994dc493ccfab9f11bccacd9`). Explorer: https://explorer.test.mezo.org
 
 | Contract | Address |
 |----------|---------|
-| CampaignFactory | [`0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A`](https://explorer.test.mezo.org/address/0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A) |
-| Campaign implementation | [`0x39B712922279D45ea09c90A6E662FE4Df5be8f76`](https://explorer.test.mezo.org/address/0x39B712922279D45ea09c90A6E662FE4Df5be8f76) |
-| PositionRegistry | [`0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6`](https://explorer.test.mezo.org/address/0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6) |
+| CampaignFactory | [`0x82Af833Ac143F3D3A3Bb9c55426a53a8416589C7`](https://explorer.test.mezo.org/address/0x82Af833Ac143F3D3A3Bb9c55426a53a8416589C7) |
+| Campaign implementation | [`0xdc7FBEe504bdFcAA880da8315970f27288711Bd1`](https://explorer.test.mezo.org/address/0xdc7FBEe504bdFcAA880da8315970f27288711Bd1) |
+| PositionRegistry | [`0x31B31cDc706F436d272a98D42B3B3a7E174172CB`](https://explorer.test.mezo.org/address/0x31B31cDc706F436d272a98D42B3B3a7E174172CB) |
+
+Prior ballot factory remains live for leftover `shareOf` claims: `CampaignFactory` [`0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A`](https://explorer.test.mezo.org/address/0x04aa089A3B1EC7f75EBE1D280224dA21C9B8856A), implementation [`0x39B712922279D45ea09c90A6E662FE4Df5be8f76`](https://explorer.test.mezo.org/address/0x39B712922279D45ea09c90A6E662FE4Df5be8f76), registry [`0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6`](https://explorer.test.mezo.org/address/0xB5048d82d945E11de7F1BeDbbE6933d0ccf568d6).
 
 Artifacts: `deployments/testnet/`. Mainnet `deployments/mainnet/` is reserved for the Month 3 Ignition milestone — production dApp stays on testnet until then.
 
