@@ -13,7 +13,8 @@ import {Vault} from "./interfaces/Vault.sol";
 /// @title Campaign
 /// @notice Campaign for one Id20. Sponsors deposit/withdraw via {Vault}; Id20
 ///         gauge I/O goes through {Id20Interactions}; the campaign `creator`
-///         publishes Merkle reward rounds from accrued yield.
+///         publishes Merkle reward rounds from accrued yield. Leaves settle into
+///         per-account {claimable} balances so recipients withdraw once.
 /// @dev Deploy via {CampaignFactory} as an EIP-1167 clone. Legacy ballot
 ///      `allocateRewards` / `shareOf` / `claim` live only on pre-Merkle clones.
 contract Campaign is Vault, Id20Interactions {
@@ -25,7 +26,7 @@ contract Campaign is Vault, Id20Interactions {
     /// @notice Address allowed to call Merkle publish+reclaim (factory create caller).
     address public creator;
 
-    /// @notice Yield reserved for Merkle rounds that have not yet been claimed.
+    /// @notice Yield reserved for unsettled Merkle leaves plus unpaid {claimable} balances.
     uint256 public allocatedYield;
 
     /// @notice True after successful `initialize` (also true on the implementation).
@@ -42,10 +43,22 @@ contract Campaign is Vault, Id20Interactions {
         bool active;
     }
 
+    /// @notice One Merkle leaf to settle into {claimable}.
+    struct MerkleLeaf {
+        uint256 roundId;
+        uint256 index;
+        address account;
+        uint256 amount;
+        bytes32[] proof;
+    }
+
     /// @notice Merkle rounds by id (immutable while active; reclaim deactivates).
     mapping(uint256 roundId => MerkleRound) public merkleRounds;
 
-    /// @dev Claimed leaf indices per round.
+    /// @notice Settled, unpaid reward balance for `account`.
+    mapping(address account => uint256) public claimable;
+
+    /// @dev Settled leaf indices per round.
     mapping(uint256 roundId => BitMaps.BitMap) private _merkleClaimed;
 
     error AlreadyInitialized();
@@ -58,13 +71,16 @@ contract Campaign is Vault, Id20Interactions {
     error InsufficientUnallocatedYield(uint256 requested, uint256 available);
     error MerkleExceedsRoundTotal(uint256 claimed, uint256 amount, uint256 total);
     error NothingToReclaim();
+    error NothingToClaim();
+    error EmptyMerkleBatch();
 
     event Initialized(address indexed id20, address indexed gauge, address indexed creator);
     event GaugeRewardsClaimed(address indexed caller, uint256 claimed, uint256 unallocatedYield);
     event MerkleRoundPublished(uint256 indexed roundId, bytes32 root, uint256 totalAmount);
-    event MerkleClaimed(
+    event MerkleSettled(
         uint256 indexed roundId, uint256 indexed index, address indexed account, uint256 amount
     );
+    event RewardsClaimed(address indexed account, uint256 amount);
     event MerkleRemainderReclaimed(uint256 indexed roundId, uint256 amount);
 
     constructor() {
@@ -150,41 +166,53 @@ contract Campaign is Vault, Id20Interactions {
         emit MerkleRoundPublished(roundId, root, totalAmount);
     }
 
-    /// @notice Permissionless Merkle claim for a published round.
-    /// @dev Anyone may call; Id20 is always transferred to `account` (never to the caller).
-    function claimMerkle(
+    /// @notice Permissionless settle of one Merkle leaf into {claimable}.
+    /// @dev Anyone may call. Credits `account`; does not transfer tokens.
+    function settleMerkle(
         uint256 roundId,
         uint256 index,
         address account,
         uint256 amount,
         bytes32[] calldata proof
     ) external nonReentrant returns (uint256) {
-        MerkleRound storage round = merkleRounds[roundId];
-        if (!round.active) revert MerkleRoundInactive(roundId);
+        return _settleMerkle(roundId, index, account, amount, proof);
+    }
+
+    /// @notice Permissionless settle of many Merkle leaves into {claimable}.
+    function settleMerkleBatch(MerkleLeaf[] calldata leaves)
+        external
+        nonReentrant
+        returns (uint256 settled)
+    {
+        uint256 n = leaves.length;
+        if (n == 0) revert EmptyMerkleBatch();
+        for (uint256 i; i < n; ++i) {
+            MerkleLeaf calldata leaf = leaves[i];
+            settled += _settleMerkle(
+                leaf.roundId, leaf.index, leaf.account, leaf.amount, leaf.proof
+            );
+        }
+    }
+
+    /// @notice Permissionless withdraw of `account`'s accumulated {claimable} balance.
+    /// @dev Anyone may call; Id20 is always transferred to `account` (never to the caller).
+    function claim(address account) external nonReentrant returns (uint256 amount) {
         if (account == address(0)) revert ZeroAddress();
-        if (amount == 0) revert ZeroAmount();
-        if (_merkleClaimed[roundId].get(index)) revert MerkleAlreadyClaimed(roundId, index);
+        amount = claimable[account];
+        if (amount == 0) revert NothingToClaim();
 
-        bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
-        if (!MerkleProof.verify(proof, round.root, leaf)) revert InvalidMerkleProof();
-
-        uint256 claimed = round.claimed;
-        uint256 total = round.total;
-        if (claimed + amount > total) revert MerkleExceedsRoundTotal(claimed, amount, total);
-
-        _merkleClaimed[roundId].set(index);
+        claimable[account] = 0;
         unchecked {
-            round.claimed = claimed + amount;
             allocatedYield -= amount;
         }
 
         _transferAsset(account, amount);
-        emit MerkleClaimed(roundId, index, account, amount);
-        return amount;
+        emit RewardsClaimed(account, amount);
     }
 
-    /// @notice Creator returns unclaimed reserved yield from a Merkle round to unallocated surplus.
-    /// @dev Deactivates the round so remaining proofs cannot pay after reclaim.
+    /// @notice Creator returns unsettled reserved yield from a Merkle round to unallocated surplus.
+    /// @dev Deactivates the round so remaining proofs cannot settle after reclaim.
+    ///      Amounts already credited to {claimable} stay reserved until {claim}.
     function reclaimMerkleRemainder(uint256 roundId)
         external
         nonReentrant
@@ -206,13 +234,43 @@ contract Campaign is Vault, Id20Interactions {
         emit MerkleRemainderReclaimed(roundId, remainder);
     }
 
-    /// @notice Whether leaf `index` in `roundId` has already been claimed.
+    /// @notice Whether leaf `index` in `roundId` has already been settled into {claimable}.
     function isMerkleClaimed(uint256 roundId, uint256 index) external view returns (bool) {
         return _merkleClaimed[roundId].get(index);
     }
 
-    /// @dev Keep allocated (unclaimed) yield reserved against principal withdrawals.
+    /// @dev Keep reserved (unsettled + unpaid claimable) yield locked against principal withdrawals.
     function _solvencyFloor() internal view override returns (uint256) {
         return totalPrincipal + allocatedYield;
+    }
+
+    function _settleMerkle(
+        uint256 roundId,
+        uint256 index,
+        address account,
+        uint256 amount,
+        bytes32[] calldata proof
+    ) internal returns (uint256) {
+        MerkleRound storage round = merkleRounds[roundId];
+        if (!round.active) revert MerkleRoundInactive(roundId);
+        if (account == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        if (_merkleClaimed[roundId].get(index)) revert MerkleAlreadyClaimed(roundId, index);
+
+        bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
+        if (!MerkleProof.verify(proof, round.root, leaf)) revert InvalidMerkleProof();
+
+        uint256 claimed = round.claimed;
+        uint256 total = round.total;
+        if (claimed + amount > total) revert MerkleExceedsRoundTotal(claimed, amount, total);
+
+        _merkleClaimed[roundId].set(index);
+        unchecked {
+            round.claimed = claimed + amount;
+            claimable[account] += amount;
+        }
+
+        emit MerkleSettled(roundId, index, account, amount);
+        return amount;
     }
 }

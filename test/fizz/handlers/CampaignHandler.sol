@@ -78,6 +78,13 @@ abstract contract CampaignHandler is Properties {
         campaign_claimMerkle(roundId, recipient, amount);
     }
 
+    function campaign_claim_clamped(uint256 actorSeed, uint256 recipientSeed) public {
+        setCurrentActor(actorSeed);
+        address recipient = actors[recipientSeed % actors.length];
+        if (campaign.claimable(recipient) == 0) return;
+        campaign_claim(recipient);
+    }
+
     function campaign_donateERC20(uint256 actorSeed, uint256 amount) public {
         setCurrentActor(actorSeed);
         uint256 balance = token.balanceOf(actor);
@@ -108,9 +115,11 @@ abstract contract CampaignHandler is Properties {
         campaign_depositWithdrawRoundTrip(amount);
     }
 
-    function campaign_depositWithdrawRoundTripN_clamped(uint256 actorSeed, uint256 amount, uint256 n)
-        public
-    {
+    function campaign_depositWithdrawRoundTripN_clamped(
+        uint256 actorSeed,
+        uint256 amount,
+        uint256 n
+    ) public {
         setCurrentActor(actorSeed);
         uint256 balance = token.balanceOf(actor);
         if (balance == 0) return;
@@ -135,9 +144,11 @@ abstract contract CampaignHandler is Properties {
         campaign_withdrawRedepositRoundTrip(tokenId, amount);
     }
 
-    function campaign_partialDepositWithdraw_clamped(uint256 actorSeed, uint256 amount, uint256 withdrawSeed)
-        public
-    {
+    function campaign_partialDepositWithdraw_clamped(
+        uint256 actorSeed,
+        uint256 amount,
+        uint256 withdrawSeed
+    ) public {
         setCurrentActor(actorSeed);
         uint256 balance = token.balanceOf(actor);
         if (balance == 0) return;
@@ -260,17 +271,36 @@ abstract contract CampaignHandler is Properties {
         property_allocatedYieldDirection(1);
     }
 
-    function campaign_claimMerkle(uint256 roundId, address recipient, uint256 amount) public asActor {
+    function campaign_claimMerkle(uint256 roundId, address recipient, uint256 amount)
+        public
+        asActor
+    {
         if (amount == 0) return;
         if (campaign.isMerkleClaimed(roundId, 0)) return;
-        (bytes32 root,, , bool active) = campaign.merkleRounds(roundId);
+        (bytes32 root,,, bool active) = campaign.merkleRounds(roundId);
         if (!active) return;
         if (root != _merkleLeaf(0, recipient, amount)) return;
 
-        uint256 recipientBalBefore = token.balanceOf(recipient);
         bytes32[] memory proof = new bytes32[](0);
+        uint256 claimableBefore = campaign.claimable(recipient);
         snapshotBefore();
-        uint256 total = campaign.claimMerkle(roundId, 0, recipient, amount, proof);
+        uint256 settled = campaign.settleMerkle(roundId, 0, recipient, amount, proof);
+        snapshotAfter();
+
+        property_merkleSettleCreditsClaimable(recipient, claimableBefore, settled);
+        property_merkleClaimIdempotent(roundId, recipient, amount);
+        property_harvestSandwichCannotStealPrincipal();
+
+        campaign_claim(recipient);
+    }
+
+    function campaign_claim(address recipient) public asActor {
+        uint256 amount = campaign.claimable(recipient);
+        if (amount == 0) return;
+
+        uint256 recipientBalBefore = token.balanceOf(recipient);
+        snapshotBefore();
+        uint256 total = campaign.claim(recipient);
         snapshotAfter();
 
         ghosts.claimedYield += total;
@@ -281,7 +311,6 @@ abstract contract CampaignHandler is Properties {
         property_claimConservation(total, recipient, recipientBalBefore);
         property_claimCannotUnderflowFloor(total);
         property_allocatedYieldDirection(-1);
-        property_merkleClaimIdempotent(roundId, recipient, amount);
         property_harvestSandwichCannotStealPrincipal();
     }
 
@@ -365,7 +394,9 @@ abstract contract CampaignHandler is Properties {
         address settler = actors[0] == recipient && actors.length > 1 ? actors[1] : actors[0];
         bytes32[] memory proof = new bytes32[](0);
         vm.prank(settler);
-        uint256 paid = campaign.claimMerkle(roundId, 0, recipient, availableBefore, proof);
+        campaign.settleMerkle(roundId, 0, recipient, availableBefore, proof);
+        vm.prank(settler);
+        uint256 paid = campaign.claim(recipient);
         ghosts.claimedYield += paid;
         if (recipient == creator) {
             ghosts.creatorClaimedYield += paid;

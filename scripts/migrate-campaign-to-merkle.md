@@ -6,7 +6,7 @@ Clones are not upgradeable. Mass seats require a **new** Campaign on a **new** M
 
 1. **Redeploy factory** (testnet first)
    - From `mezucate/contracts`: deploy with existing Hardhat tags (`pnpm deploy:testnet`).
-   - Confirm `Campaign` ABI includes `publishMerkleRound` / `claimMerkle` / `reclaimMerkleRemainder`.
+   - Confirm `Campaign` ABI includes `publishMerkleRound` / `settleMerkle` / `claim` / `reclaimMerkleRemainder`.
    - Record new `CampaignFactory`, `CampaignImplementation`, `PositionRegistry` under `deployments/testnet/`.
    - Keep prior factory address labeled **legacy** in README / ops notes.
 
@@ -29,7 +29,8 @@ Clones are not upgradeable. Mass seats require a **new** Campaign on a **new** M
    - Truncate to the off-chain seat cap.
    - Creator calls `publishMerkleRound(root, totalAmount)`.
    - Persist round + leaves in Postgres via signed `POST /api/campaigns/{address}/merkle-rounds`.
-   - Serve proofs via `GET /api/campaigns/{address}/merkle-proof`.
+   - Settle leaves with `settleMerkle` / Multicall3 so recipient `claimable` balances accumulate.
+   - Recipients call `claim(account)` once. Serve proofs via `GET /api/campaigns/{address}/merkle-proof` for any unsettled leaves.
 
 6. **Rollback**
    - Stop publishing rounds; reclaim an unused Merkle remainder with `reclaimMerkleRemainder(roundId)`.

@@ -11,7 +11,7 @@ Production design for Mezucate Campaign mass seats, plus migration from the ball
 
 ## Architecture
 
-Merkle rounds are **embedded in Campaign**, not a parallel distributor. Publishing a round reserves `totalAmount` into `allocatedYield`. Claims decrement the floor and transfer Id20 to the leaf account. New clones do not include ballot `allocateRewards` / `shareOf` / `claim`.
+Merkle rounds are **embedded in Campaign**, not a parallel distributor. Publishing a round reserves `totalAmount` into `allocatedYield`. Settlement credits `claimable[account]` without transferring. One `claim(account)` pays the accumulated balance and decrements the floor. New clones do not include ballot `allocateRewards` / `shareOf`.
 
 ```
 Accepted proofs + off-chain seat cap
@@ -24,8 +24,11 @@ Accepted proofs + off-chain seat cap
         │  allocatedYield += total
         │  roundId = merkleRoundCount++
         ▼
- anyone.claimMerkle(roundId, index, account, amount, proof)
-        │  bitmap + allocatedYield -= amount
+ anyone.settleMerkle(...) / settleMerkleBatch(...)
+        │  bitmap + claimable[account] += amount
+        ▼
+ anyone.claim(account)
+        │  allocatedYield -= claimable
         ▼
  Id20 → account
 ```
@@ -67,18 +70,21 @@ Claim tracking: OpenZeppelin `BitMaps.BitMap` keyed by leaf `index` per `roundId
 struct MerkleRound {
     bytes32 root;
     uint256 total;    // reserved at publish
-    uint256 claimed;  // running sum paid
+    uint256 claimed;  // running sum settled
     bool active;
 }
 
 function publishMerkleRound(bytes32 root, uint256 totalAmount) external returns (uint256 roundId);
-function claimMerkle(
+function settleMerkle(
     uint256 roundId,
     uint256 index,
     address account,
     uint256 amount,
     bytes32[] calldata proof
 ) external returns (uint256);
+function settleMerkleBatch(MerkleLeaf[] calldata leaves) external returns (uint256 settled);
+function claim(address account) external returns (uint256 amount);
+function claimable(address account) external view returns (uint256);
 function isMerkleClaimed(uint256 roundId, uint256 index) external view returns (bool);
 function merkleRoundCount() external view returns (uint256);
 ```
@@ -92,20 +98,32 @@ function merkleRoundCount() external view returns (uint256);
 - Emits `MerkleRoundPublished(roundId, root, totalAmount)`.
 - Rounds are immutable. A wrong root is corrected by publishing a new round after reclaiming the unused remainder (see reclaim).
 
-### `claimMerkle`
+### `settleMerkle` / `settleMerkleBatch`
+
+- Permissionless; credits `claimable[account]` and does not transfer.
+- Round must be `active`; leaf must verify; index must be unsettled.
+- `round.claimed + amount` must not exceed `round.total`.
+- Marks bitmap; `round.claimed += amount`; `claimable[account] += amount`.
+- `allocatedYield` stays reserved until `claim`.
+- Emits `MerkleSettled(roundId, index, account, amount)`.
+- `isMerkleClaimed` reports whether the leaf has already been settled.
+- Protected by existing `nonReentrant`.
+
+### `claim`
 
 - Permissionless; Id20 always paid to `account` (never `msg.sender`).
-- Round must be `active`; leaf must verify; index must be unclaimed.
-- `round.claimed + amount` must not exceed `round.total`.
-- Marks bitmap; `round.claimed += amount`; `allocatedYield -= amount`; transfers.
-- Emits `MerkleClaimed(roundId, index, account, amount)`.
-- Protected by existing `nonReentrant`. Checks-effects-interactions: state updates precede the transfer.
+- Pays the full `claimable[account]`, then zeros it.
+- `allocatedYield -= amount`.
+- Reverts `NothingToClaim` when the balance is zero.
+- Emits `RewardsClaimed(account, amount)`.
+- Recipients accumulate settled leaves across rounds and withdraw once.
 
 ### `reclaimMerkleRemainder`
 
 - Creator-only.
-- After publish, unclaimed reserved yield stays locked until claimed or reclaimed.
-- `reclaimMerkleRemainder(roundId)` returns `total - claimed` to unallocated yield by decreasing `allocatedYield`, then deactivates the round so remaining proofs cannot pay.
+- After publish, unsettled reserved yield stays locked until settled or reclaimed.
+- `reclaimMerkleRemainder(roundId)` returns `total - claimed` to unallocated yield by decreasing `allocatedYield`, then deactivates the round so remaining proofs cannot settle.
+- Amounts already credited to `claimable` stay reserved until `claim`.
 - Use when a round was published with the wrong tree, or leftover dust should be reallocated.
 
 ### Limited seats
@@ -117,11 +135,11 @@ Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 
 | Risk | Mitigation |
 |------|------------|
 | Second-preimage / leaf injection | Double-hash + typed `abi.encode(index, account, amount)` |
-| Double claim | Per-round bitmap on `index` |
-| Claim pays caller | Transfer always to leaf `account` |
+| Double settle | Per-round bitmap on `index` |
+| Claim pays caller | Transfer always to `account` |
 | Root update griefing | Rounds immutable; reclaim + new round to correct |
 | Over-reservation | `totalAmount <= unallocatedYield()` at publish |
-| Under-reservation / inflated leaves | Claims revert once `claimed + amount > total` |
+| Under-reservation / inflated leaves | Settles revert once `claimed + amount > total` |
 | Solvency breach | Withdraw reverts if `balance < TP + AY` |
 | Unauthorized publish / reclaim | `OnlyCreator` |
 | Reentrancy | `nonReentrant` + CEI |
@@ -147,7 +165,7 @@ Enforced **off-chain** when building the tree (dapp default `MERKLE_MAX_SEATS = 
 
 - Do **not** rewrite `contribution_proofs`.
 - Add `allocation_rounds` + `allocation_leaves` (dapp Postgres).
-- Event index: `MerkleRoundPublished` / `MerkleClaimed` for Claims discovery.
+- Event index: `MerkleRoundPublished` / `MerkleSettled` for Claims discovery. Claims also read `claimable(account)` plus unsettled leaves.
 
 ### Rollback
 
@@ -162,14 +180,14 @@ See [`../scripts/migrate-campaign-to-merkle.md`](../scripts/migrate-campaign-to-
 ## Off-chain / dapp
 
 - Tree builder: `@openzeppelin/merkle-tree` `StandardMerkleTree` matching leaf types above.
-- Creator UI: Select → Split → `publishMerkleRound` on Merkle-capable campaigns; ballot path on legacy clones.
-- Claim UI: fetch unclaimed leaves + proofs → `claimMerkle`; keep `shareOf` claims.
-- Claims list discovers both `YieldAllocated`/`shareOf` and Merkle leaves.
+- Creator UI: Select → Split → `publishMerkleRound`, persist proofs, then settle leaves in Multicall3 batches on Merkle-capable campaigns; ballot path on legacy clones.
+- Claim UI: show one withdrawable total (`claimable` plus unsettled leaves); settle remaining leaves if needed, then `claim(account)` once. Keep `shareOf` claims on legacy clones.
+- Claims list discovers ballot `shareOf`, settled `claimable`, and unsettled Merkle leaves.
 - Persist round: creator-signed POST after on-chain publish; server re-reads `merkleRounds(roundId)`.
 - Growth: remains on `allocateRewards` for this release.
 
 ## Testing
 
-- Foundry `CampaignMerkle.t.sol`: happy path, invalid proof, double claim, solvency, independent rounds, over-claim vs reserved total, reclaim, many leaves.
+- Foundry `CampaignMerkle.t.sol`: happy path, invalid proof, double settle, solvency, independent rounds, over-settle vs reserved total, reclaim after settle, accumulation across rounds, batch settle, many leaves.
 - Full `forge test` (non-fork) must stay green.
 - Leaf-parity TS helper against a known fixture root.

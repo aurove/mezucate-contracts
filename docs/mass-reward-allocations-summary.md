@@ -6,9 +6,9 @@ Branch: `feat/mass-reward-allocations` (contracts + dapp).
 
 ### Contracts (`mezucate/contracts`)
 
-- `Campaign.publishMerkleRound` / `claimMerkle` / `reclaimMerkleRemainder` / `isMerkleClaimed`.
-- Sequential `merkleRoundCount`; claims cannot exceed the reserved round total.
-- Solvency: publishing reserves `totalAmount` into `allocatedYield`; claims and reclaim decrement it.
+- `Campaign.publishMerkleRound` / `settleMerkle` / `settleMerkleBatch` / `claim` / `claimable` / `reclaimMerkleRemainder` / `isMerkleClaimed`.
+- Sequential `merkleRoundCount`; settles cannot exceed the reserved round total.
+- Solvency: publishing reserves `totalAmount` into `allocatedYield`; settle credits `claimable` without unlocking yield; `claim` and reclaim decrement `allocatedYield`.
 - New `Campaign` clones are Merkle-only. Ballot `allocateRewards` / `shareOf` / `claim` remain on pre-Merkle clones; the dapp keeps those ABIs and addresses for migration.
 - Design + migration: `docs/mass-reward-allocations.md`, `scripts/migrate-campaign-to-merkle.md`.
 
@@ -17,8 +17,8 @@ Branch: `feat/mass-reward-allocations` (contracts + dapp).
 - `@openzeppelin/merkle-tree` + `src/lib/merkle/rewardTree.ts`.
 - Postgres: `allocation_rounds` / `allocation_leaves` + index tables for Merkle events.
 - APIs: signed `POST/GET .../merkle-rounds`, `GET .../merkle-proof`, `GET /api/merkle-leaves`.
-- CreatorPanel publishes Merkle rounds on capable clones and keeps ballots on legacy clones.
-- ClaimPanel and ClaimsList claim ballot shares and Merkle leaves.
+- CreatorPanel publishes Merkle rounds, persists proofs, and settles leaves on capable clones; ballots stay on legacy clones.
+- ClaimPanel and ClaimsList show one accumulated withdrawable balance and claim once after settling any leftover leaves.
 - Leaf parity script: `node scripts/merkle-leaf-parity.mjs`.
 
 ## How to test locally
@@ -39,8 +39,8 @@ pnpm typecheck
 # then from mezucate/dapp: node scripts/migrate.mjs
 ```
 
-Creator: pull gauge → select proofs → split → Publish Merkle round.  
-Contributor: claim page → Claim Merkle reward when a leaf exists.
+Creator: pull gauge → select proofs → split → Publish and settle rewards.  
+Contributor: claim page → Claim rewards once for the accumulated balance.
 
 ## Mainnet readiness next steps
 

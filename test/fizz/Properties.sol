@@ -63,11 +63,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         uint256 tp = campaign.totalPrincipal();
         uint256 ay = campaign.allocatedYield();
         if (bal < tp + ay) return; // insolvent path covered by GL-01
-        eq(
-            bal,
-            tp + ay + campaign.unallocatedYield(),
-            "GL-04: balance != TP + AY + unallocated"
-        );
+        eq(bal, tp + ay + campaign.unallocatedYield(), "GL-04: balance != TP + AY + unallocated");
     }
 
     /// @notice GL-05: accruedYield == max(0, bal - TP); unallocated floors at 0
@@ -150,7 +146,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     function property_id20Wired() public {
         address id20_ = address(campaign.id20());
         t(id20_ != address(0), "GL-12: id20 is zero");
-        eq(uint256(uint160(id20_)), uint256(uint160(address(token))), "GL-12: id20 != harness token");
+        eq(
+            uint256(uint160(id20_)),
+            uint256(uint160(address(token))),
+            "GL-12: id20 != harness token"
+        );
     }
 
     /// @notice GL-13: gauge.id20() == campaign.id20()
@@ -370,12 +370,13 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
 
         address impl = factory.implementation();
         vm.prank(actors[0]);
-        try Campaign(impl).initialize(
-            IERC20(address(token)),
-            IId20Gauge(address(gauge)),
-            actors[0],
-            IPositionRegistry(address(registry))
-        ) {
+        try Campaign(impl)
+            .initialize(
+                IERC20(address(token)),
+                IId20Gauge(address(gauge)),
+                actors[0],
+                IPositionRegistry(address(registry))
+            ) {
             t(false, "GL-31: initialize of implementation succeeded");
         } catch {}
     }
@@ -466,7 +467,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     function property_zeroAndDustSafety() public {
         if (campaign.totalPrincipal() != 0 || campaign.allocatedYield() != 0) return;
         // Empty re-entry readiness: accrued/unallocated consistent and id20 wired.
-        eq(campaign.accruedYield(), token.balanceOf(address(campaign)), "GL-38: accrued on empty TP");
+        eq(
+            campaign.accruedYield(),
+            token.balanceOf(address(campaign)),
+            "GL-38: accrued on empty TP"
+        );
         t(address(campaign.id20()) != address(0), "GL-38: id20 unset on empty vault");
     }
 
@@ -577,7 +582,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     ) internal {
         lte(balAfter, balBefore, "SP-03: withdraw->redeposit increased actor Id20");
         eq(registry.amountOf(newTokenId), y, "SP-03: new amountOf != Y");
-        eq(uint256(uint160(registry.vaultOf(newTokenId))), uint256(uint160(address(campaign))), "SP-03: new vaultOf != campaign");
+        eq(
+            uint256(uint160(registry.vaultOf(newTokenId))),
+            uint256(uint160(address(campaign))),
+            "SP-03: new vaultOf != campaign"
+        );
     }
 
     /// @notice SP-04: deposit(X) then withdraw(Y<=X): net Δ balance = −(X−Y); remaining X−Y or burn
@@ -614,25 +623,50 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     }
 
     /// @notice SP-06: Principal deposit->withdraw with surplus present must not skim yield
-    function property_roundTripNoProfitWithYieldPresent(uint256 balBefore, uint256 balAfter) internal {
+    function property_roundTripNoProfitWithYieldPresent(uint256 balBefore, uint256 balAfter)
+        internal
+    {
         lte(balAfter, balBefore, "SP-06: principal round-trip skimmed yield");
     }
 
-    /// @notice SP-07: Second Merkle claim of the same leaf reverts; balances unchanged
+    /// @notice SP-07: Second Merkle settle of the same leaf reverts; balances unchanged
     function property_merkleClaimIdempotent(uint256 roundId, address recipient, uint256 amount)
         internal
     {
         uint256 callerBefore = token.balanceOf(actor);
         uint256 recipBefore = token.balanceOf(recipient);
         bytes32[] memory proof = new bytes32[](0);
-        (bool ok,) = address(campaign).call(
-            abi.encodeWithSelector(
-                Campaign.claimMerkle.selector, roundId, uint256(0), recipient, amount, proof
-            )
+        (bool ok,) = address(campaign)
+            .call(
+                abi.encodeWithSelector(
+                    Campaign.settleMerkle.selector, roundId, uint256(0), recipient, amount, proof
+                )
+            );
+        t(!ok, "SP-07: second Merkle settle must revert");
+        eq(token.balanceOf(actor), callerBefore, "SP-07: caller balance changed on second settle");
+        eq(
+            token.balanceOf(recipient),
+            recipBefore,
+            "SP-07: recipient balance changed on second settle"
         );
-        t(!ok, "SP-07: second Merkle claim must revert");
-        eq(token.balanceOf(actor), callerBefore, "SP-07: caller balance changed on second claim");
-        eq(token.balanceOf(recipient), recipBefore, "SP-07: recipient balance changed on second claim");
+    }
+
+    /// @notice SP-07b: Settle credits claimable without transferring tokens
+    function property_merkleSettleCreditsClaimable(
+        address recipient,
+        uint256 claimableBefore,
+        uint256 amount
+    ) internal {
+        eq(
+            campaign.claimable(recipient),
+            claimableBefore + amount,
+            "SP-07b: claimable did not increase by settled amount"
+        );
+        eq(
+            stateAfter.allocatedYield,
+            stateBefore.allocatedYield,
+            "SP-07b: allocatedYield changed on settle"
+        );
     }
 
     /// @notice SP-08: Post-publish AY += reserved amount
@@ -651,7 +685,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
 
     /// @notice SP-09: Post-allocate Id20 balance and totalPrincipal unchanged
     function property_allocateLeavesCustodyUnchanged() internal {
-        eq(stateAfter.campaignBalance, stateBefore.campaignBalance, "SP-09: campaign balance changed");
+        eq(
+            stateAfter.campaignBalance,
+            stateBefore.campaignBalance,
+            "SP-09: campaign balance changed"
+        );
         eq(stateAfter.totalPrincipal, stateBefore.totalPrincipal, "SP-09: totalPrincipal changed");
     }
 
@@ -697,7 +735,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             "SP-15: campaign balance did not increase by amount"
         );
         eq(registry.amountOf(tokenId), amount, "SP-15: amountOf != amount");
-        eq(uint256(uint160(registry.vaultOf(tokenId))), uint256(uint160(address(campaign))), "SP-15: vaultOf != campaign");
+        eq(
+            uint256(uint160(registry.vaultOf(tokenId))),
+            uint256(uint160(address(campaign))),
+            "SP-15: vaultOf != campaign"
+        );
     }
 
     /// @notice SP-16: Post-deposit allocatedYield unchanged
@@ -707,7 +749,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
 
     /// @notice SP-17: New mPOS ownerOf == msg.sender (depositor)
     function property_depositCreditsCaller(uint256 tokenId) internal {
-        eq(uint256(uint160(registry.ownerOf(tokenId))), uint256(uint160(actor)), "SP-17: mPOS owner != depositor");
+        eq(
+            uint256(uint160(registry.ownerOf(tokenId))),
+            uint256(uint160(actor)),
+            "SP-17: mPOS owner != depositor"
+        );
     }
 
     /// @notice SP-18: Withdraw conservation of TP, balances, and partial/full position update
@@ -733,7 +779,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
             t(!stateAfter.positionExists, "SP-18: full withdraw should burn NFT");
         } else {
             t(stateAfter.positionExists, "SP-18: partial withdraw should keep NFT");
-            eq(stateAfter.positionAmount, principalBefore - amount, "SP-18: remaining != principal-amount");
+            eq(
+                stateAfter.positionAmount,
+                principalBefore - amount,
+                "SP-18: remaining != principal-amount"
+            );
         }
     }
 
@@ -792,10 +842,18 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     /// @notice SP-25: transferFrom changes owner only; amount/vault/TP/AY unchanged
     function property_nftTransferPreservesPrincipal(address to) internal {
         eq(stateAfter.positionAmount, stateBefore.positionAmount, "SP-25: amountOf changed");
-        eq(uint256(uint160(stateAfter.positionVault)), uint256(uint160(stateBefore.positionVault)), "SP-25: vaultOf changed");
+        eq(
+            uint256(uint160(stateAfter.positionVault)),
+            uint256(uint160(stateBefore.positionVault)),
+            "SP-25: vaultOf changed"
+        );
         eq(stateAfter.totalPrincipal, stateBefore.totalPrincipal, "SP-25: TP changed");
         eq(stateAfter.allocatedYield, stateBefore.allocatedYield, "SP-25: AY changed");
-        eq(uint256(uint160(stateAfter.positionOwner)), uint256(uint160(to)), "SP-25: ownerOf not updated to recipient");
+        eq(
+            uint256(uint160(stateAfter.positionOwner)),
+            uint256(uint160(to)),
+            "SP-25: ownerOf not updated to recipient"
+        );
     }
 
     /// @notice SP-26: After transfer, previous owner cannot withdraw; new owner can under solvency
@@ -804,12 +862,15 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     {
         uint256 amount = registry.amountOf(tokenId);
         if (amount == 0) return;
-        eq(uint256(uint160(registry.ownerOf(tokenId))), uint256(uint160(to)), "SP-26: ownerOf is not new owner");
+        eq(
+            uint256(uint160(registry.ownerOf(tokenId))),
+            uint256(uint160(to)),
+            "SP-26: ownerOf is not new owner"
+        );
 
         vm.prank(from);
-        (bool okFrom,) = address(campaign).call(
-            abi.encodeWithSelector(Vault.withdraw.selector, tokenId, amount)
-        );
+        (bool okFrom,) =
+            address(campaign).call(abi.encodeWithSelector(Vault.withdraw.selector, tokenId, amount));
         t(!okFrom, "SP-26: previous owner still withdrew");
 
         uint256 bal = token.balanceOf(address(campaign));
@@ -817,9 +878,8 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         if (bal < floor_) return;
 
         vm.prank(to);
-        (bool okTo,) = address(campaign).call(
-            abi.encodeWithSelector(Vault.withdraw.selector, tokenId, amount)
-        );
+        (bool okTo,) =
+            address(campaign).call(abi.encodeWithSelector(Vault.withdraw.selector, tokenId, amount));
         t(okTo, "SP-26: new owner could not withdraw under solvency");
         if (okTo) {
             ghosts.withdrawn += amount;
@@ -837,7 +897,11 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         t(factory.isCampaign(created), "SP-27: factory.isCampaign false");
         t(registry.isCampaign(created), "SP-27: registry.isCampaign false");
         t(Campaign(created).initialized(), "SP-27: created campaign not initialized");
-        eq(uint256(uint160(Campaign(created).creator())), uint256(uint160(caller)), "SP-27: creator != creating caller");
+        eq(
+            uint256(uint160(Campaign(created).creator())),
+            uint256(uint160(caller)),
+            "SP-27: creator != creating caller"
+        );
     }
 
     /// @notice SP-28: deposit->full withdraw restores TP; burns NFT; AY unchanged
@@ -874,24 +938,24 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     /// @notice SP-31: deposit(0) reverts ZeroAmount
     function property_depositZeroReverts() internal {
         vm.prank(actor);
-        (bool ok,) = address(campaign).call(abi.encodeWithSelector(Vault.deposit.selector, uint256(0)));
+        (bool ok,) =
+            address(campaign).call(abi.encodeWithSelector(Vault.deposit.selector, uint256(0)));
         t(!ok, "SP-31: deposit(0) must revert");
     }
 
     /// @notice SP-32: withdraw(tokenId, 0) reverts ZeroAmount
     function property_withdrawZeroReverts(uint256 tokenId) internal {
         vm.prank(actor);
-        (bool ok,) =
-            address(campaign).call(abi.encodeWithSelector(Vault.withdraw.selector, tokenId, uint256(0)));
+        (bool ok,) = address(campaign)
+            .call(abi.encodeWithSelector(Vault.withdraw.selector, tokenId, uint256(0)));
         t(!ok, "SP-32: withdraw(0) must revert");
     }
 
     /// @notice SP-33: withdraw amount > amountOf reverts InsufficientAmount
     function property_withdrawOverPrincipalReverts(uint256 tokenId, uint256 principal) internal {
         vm.prank(actor);
-        (bool ok,) = address(campaign).call(
-            abi.encodeWithSelector(Vault.withdraw.selector, tokenId, principal + 1)
-        );
+        (bool ok,) = address(campaign)
+            .call(abi.encodeWithSelector(Vault.withdraw.selector, tokenId, principal + 1));
         t(!ok, "SP-33: over-principal withdraw must revert");
     }
 
@@ -938,14 +1002,22 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         } else if (expectedDirection < 0) {
             lt(stateAfter.allocatedYield, stateBefore.allocatedYield, "SP-37: AY should decrease");
         } else {
-            eq(stateAfter.allocatedYield, stateBefore.allocatedYield, "SP-37: AY should be unchanged");
+            eq(
+                stateAfter.allocatedYield,
+                stateBefore.allocatedYield,
+                "SP-37: AY should be unchanged"
+            );
         }
     }
 
     /// @notice SP-40: CREATE2 campaign initialized with creator == creating msg.sender
     function property_create2CreatorIntegrity(address created, address caller) internal {
         t(Campaign(created).initialized(), "SP-40: CREATE2 campaign not initialized");
-        eq(uint256(uint160(Campaign(created).creator())), uint256(uint160(caller)), "SP-40: CREATE2 creator != caller");
+        eq(
+            uint256(uint160(Campaign(created).creator())),
+            uint256(uint160(caller)),
+            "SP-40: CREATE2 creator != caller"
+        );
     }
 
     /// @notice SP-41: Creator cumulative claims <= gaugeClaimed + donated
@@ -958,7 +1030,6 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
     }
 
     // ―――――――――――――――――――――――― Helpers ――――――――――――――――――――――――――
-
 
     function _syncKnownCampaigns() internal {
         uint256 count = factory.campaignsCount(address(token));
@@ -981,11 +1052,7 @@ abstract contract Properties is PropertiesAsserts, Snapshots {
         return address(0xDEAD);
     }
 
-    function _anyOpenPosition()
-        internal
-        view
-        returns (uint256 tokenId, address owner, bool found)
-    {
+    function _anyOpenPosition() internal view returns (uint256 tokenId, address owner, bool found) {
         uint256 len = knownTokenIds.length();
         for (uint256 i; i < len; i++) {
             uint256 id = knownTokenIds.at(i);

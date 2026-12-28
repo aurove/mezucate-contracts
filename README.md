@@ -21,14 +21,14 @@ CampaignFactory
 - Id20 transfer checkpointing / upstream `Id20.claimRewards` stay external
 - Permissionless `claimGaugeRewards` pulls this campaign's gauge accrual into the vault
 - Yield flow:
-  - creator `publishMerkleRound(root, totalAmount)` reserves yield for an OZ StandardMerkleTree of `(index, account, amount)` leaves; anyone may `claimMerkle` with a proof (pays `account`); creator may `reclaimMerkleRemainder` to unlock unclaimed reserved yield and deactivate the round. Design: [`docs/mass-reward-allocations.md`](./docs/mass-reward-allocations.md)
+  - creator `publishMerkleRound(root, totalAmount)` reserves yield for an OZ StandardMerkleTree of `(index, account, amount)` leaves; anyone may `settleMerkle` / `settleMerkleBatch` to credit `claimable[account]`; anyone may `claim(account)` to pay the accumulated balance; creator may `reclaimMerkleRemainder` to unlock unsettled reserved yield and deactivate the round. Design: [`docs/mass-reward-allocations.md`](./docs/mass-reward-allocations.md)
   - Existing Matsnet clones are immutable; leftover `shareOf` is claimed with the legacy ABI against those addresses.
 
 ### Product trust boundaries
 
 - **Donation-sensitive surplus (intentional):** Accrued yield is `asset.balanceOf(vault) - totalPrincipal`. Any unsolicited ERC-20 transfer into a vault increases `accruedYield` / `unallocatedYield` and becomes creator-allocatable. `deposit` and `donate` credit tokens actually received, so a fee-on-transfer ERC-20 cannot book more principal or surplus than the vault holds. The dapp **Donate** flow makes this explicit: BTC/MEZO = Aurove Earn `depositErc20` → wrap tranche → Id20 `transfer` to the campaign; MUSD = CL swap with `recipient = campaign`. Surplus is **not** gauge-only; do not narrate it as such unless accounting changes. Principal and `allocatedYield` stay reserved via `_solvencyFloor` and cannot be misclassified as free surplus for withdrawal.
 - **Permissionless create:** Factory `create` is open; the on-chain `creator` is the factory caller. Off-chain campaign names/descriptions are free-form and do not prove affiliation with a Mezo/Aurove project.
-- **Claims:** `claimMerkle` is permissionless but always pays Id20 to the leaf `account` (never the caller). Legacy clones still use permissionless `claim(recipient)`.
+- **Claims:** `settleMerkle` credits `claimable[account]` without transferring. Permissionless `claim(account)` pays the accumulated Id20 to `account` (never the caller). Legacy clones still use permissionless `claim(recipient)` for ballot `shareOf`.
 
 ## Develop
 

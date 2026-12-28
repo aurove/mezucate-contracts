@@ -137,7 +137,8 @@ contract CampaignTest is Test {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(token.balanceOf(address(campaign)), 20 ether);
 
-        campaign.claimMerkle(0, 0, schoolA, 20 ether, proof);
+        campaign.settleMerkle(0, 0, schoolA, 20 ether, proof);
+        campaign.claim(schoolA);
         assertEq(token.balanceOf(schoolA), 20 ether);
     }
 

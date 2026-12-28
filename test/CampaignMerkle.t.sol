@@ -9,7 +9,7 @@ import {Vault} from "../src/interfaces/Vault.sol";
 import {MockId20} from "./mocks/MockId20.sol";
 import {MockId20Gauge} from "./mocks/MockId20Gauge.sol";
 
-/// @dev Merkle publish/claim/reclaim paths on Campaign (OZ StandardMerkleTree leaf encoding).
+/// @dev Merkle publish/settle/claim/reclaim paths on Campaign (OZ StandardMerkleTree leaf encoding).
 contract CampaignMerkleTest is Test {
     MockId20 internal token;
     MockId20Gauge internal gauge;
@@ -109,7 +109,19 @@ contract CampaignMerkleTest is Test {
         proofs[3][1] = h01;
     }
 
-    function test_PublishAndClaimMerkleHappyPath() public {
+    function _settleAndClaim(
+        Campaign target,
+        uint256 roundId,
+        uint256 index,
+        address account,
+        uint256 amount,
+        bytes32[] memory proof
+    ) internal {
+        target.settleMerkle(roundId, index, account, amount, proof);
+        target.claim(account);
+    }
+
+    function test_PublishSettleAndClaimHappyPath() public {
         _fundYield(100 ether);
 
         bytes32[] memory leaves = new bytes32[](2);
@@ -131,19 +143,26 @@ contract CampaignMerkleTest is Test {
         assertTrue(active);
 
         uint256 bobBefore = token.balanceOf(bob);
-        campaign.claimMerkle(roundId, 0, bob, 40 ether, proofs[0]);
-        assertEq(token.balanceOf(bob), bobBefore + 40 ether);
+        campaign.settleMerkle(roundId, 0, bob, 40 ether, proofs[0]);
+        assertEq(token.balanceOf(bob), bobBefore);
+        assertEq(campaign.claimable(bob), 40 ether);
         assertTrue(campaign.isMerkleClaimed(roundId, 0));
+        assertEq(campaign.allocatedYield(), 100 ether);
+
+        campaign.claim(bob);
+        assertEq(token.balanceOf(bob), bobBefore + 40 ether);
+        assertEq(campaign.claimable(bob), 0);
         assertEq(campaign.allocatedYield(), 60 ether);
 
-        campaign.claimMerkle(roundId, 1, carol, 60 ether, proofs[1]);
+        campaign.settleMerkle(roundId, 1, carol, 60 ether, proofs[1]);
+        campaign.claim(carol);
         assertEq(token.balanceOf(carol), 60 ether);
         assertEq(campaign.allocatedYield(), 0);
         (,, uint256 claimedAfter,) = campaign.merkleRounds(roundId);
         assertEq(claimedAfter, 100 ether);
     }
 
-    function test_ClaimMerklePaysAccountNotCaller() public {
+    function test_SettleAndClaimPayAccountNotCaller() public {
         _fundYield(10 ether);
         bytes32[] memory leaves = new bytes32[](1);
         leaves[0] = _leaf(0, bob, 10 ether);
@@ -153,13 +172,15 @@ contract CampaignMerkleTest is Test {
 
         uint256 aliceBefore = token.balanceOf(alice);
         vm.prank(alice);
-        campaign.claimMerkle(roundId, 0, bob, 10 ether, proofs[0]);
+        campaign.settleMerkle(roundId, 0, bob, 10 ether, proofs[0]);
+        vm.prank(alice);
+        campaign.claim(bob);
 
         assertEq(token.balanceOf(bob), 10 ether);
         assertEq(token.balanceOf(alice), aliceBefore);
     }
 
-    function test_ClaimMerkleRevertsInvalidProofAndDoubleClaim() public {
+    function test_SettleMerkleRevertsInvalidProofAndDoubleSettle() public {
         _fundYield(50 ether);
         bytes32[] memory leaves = new bytes32[](2);
         leaves[0] = _leaf(0, bob, 20 ether);
@@ -171,16 +192,16 @@ contract CampaignMerkleTest is Test {
         bytes32[] memory badProof = new bytes32[](1);
         badProof[0] = bytes32(uint256(1));
         vm.expectRevert(Campaign.InvalidMerkleProof.selector);
-        campaign.claimMerkle(0, 0, bob, 20 ether, badProof);
+        campaign.settleMerkle(0, 0, bob, 20 ether, badProof);
 
         vm.expectRevert(Campaign.InvalidMerkleProof.selector);
-        campaign.claimMerkle(0, 0, bob, 21 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 21 ether, proofs[0]);
 
-        campaign.claimMerkle(0, 0, bob, 20 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 20 ether, proofs[0]);
         vm.expectRevert(
             abi.encodeWithSelector(Campaign.MerkleAlreadyClaimed.selector, uint256(0), uint256(0))
         );
-        campaign.claimMerkle(0, 0, bob, 20 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 20 ether, proofs[0]);
     }
 
     function test_PublishMerkleOnlyCreatorAndGuards() public {
@@ -210,13 +231,13 @@ contract CampaignMerkleTest is Test {
         assertEq(campaign.merkleRoundCount(), 1);
     }
 
-    function test_ClaimMerkleInactiveRound() public {
+    function test_SettleMerkleInactiveRound() public {
         bytes32[] memory emptyProof = new bytes32[](0);
         vm.expectRevert(abi.encodeWithSelector(Campaign.MerkleRoundInactive.selector, uint256(99)));
-        campaign.claimMerkle(99, 0, bob, 1 ether, emptyProof);
+        campaign.settleMerkle(99, 0, bob, 1 ether, emptyProof);
     }
 
-    function test_ClaimMerkleRevertsWhenAmountExceedsReservedTotal() public {
+    function test_SettleMerkleRevertsWhenAmountExceedsReservedTotal() public {
         _fundYield(50 ether);
         bytes32[] memory leaves = new bytes32[](2);
         leaves[0] = _leaf(0, bob, 40 ether);
@@ -225,7 +246,7 @@ contract CampaignMerkleTest is Test {
 
         // Creator under-reserves relative to leaf sum.
         campaign.publishMerkleRound(root, 50 ether);
-        campaign.claimMerkle(0, 0, bob, 40 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 40 ether, proofs[0]);
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -235,8 +256,9 @@ contract CampaignMerkleTest is Test {
                 uint256(50 ether)
             )
         );
-        campaign.claimMerkle(0, 1, carol, 40 ether, proofs[1]);
-        assertEq(campaign.allocatedYield(), 10 ether);
+        campaign.settleMerkle(0, 1, carol, 40 ether, proofs[1]);
+        assertEq(campaign.allocatedYield(), 50 ether);
+        assertEq(campaign.claimable(bob), 40 ether);
     }
 
     function test_MerkleReserveKeepsPrincipalWithdrawableAndBlocksTheft() public {
@@ -263,7 +285,9 @@ contract CampaignMerkleTest is Test {
         campaign.withdraw(tokenId, 1 ether);
 
         deal(address(token), address(campaign), 90 ether);
-        campaign.claimMerkle(0, 0, bob, 40 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 40 ether, proofs[0]);
+        assertEq(campaign.allocatedYield(), 40 ether);
+        campaign.claim(bob);
         assertEq(token.balanceOf(bob), 40 ether);
         assertEq(campaign.allocatedYield(), 0);
     }
@@ -290,12 +314,12 @@ contract CampaignMerkleTest is Test {
         assertEq(c2.allocatedYield(), 100 ether);
         assertEq(c2.unallocatedYield(), 0);
 
-        c2.claimMerkle(0, 0, dave, 30 ether, firstProofs[0]);
+        _settleAndClaim(c2, 0, 0, dave, 30 ether, firstProofs[0]);
         assertEq(token.balanceOf(dave), 30 ether);
         assertEq(c2.allocatedYield(), 70 ether);
 
-        c2.claimMerkle(1, 0, bob, 40 ether, proofs[0]);
-        c2.claimMerkle(1, 1, carol, 30 ether, proofs[1]);
+        _settleAndClaim(c2, 1, 0, bob, 40 ether, proofs[0]);
+        _settleAndClaim(c2, 1, 1, carol, 30 ether, proofs[1]);
         assertEq(c2.allocatedYield(), 0);
     }
 
@@ -309,11 +333,11 @@ contract CampaignMerkleTest is Test {
         assertEq(campaign.unallocatedYield(), 75 ether);
         assertEq(campaign.allocatedYield(), 25 ether);
 
-        campaign.claimMerkle(0, 0, bob, 25 ether, proofs[0]);
+        _settleAndClaim(campaign, 0, 0, bob, 25 ether, proofs[0]);
         assertEq(campaign.unallocatedYield(), 75 ether);
     }
 
-    function test_ReclaimMerkleRemainderReturnsUnclaimedYield() public {
+    function test_ReclaimMerkleRemainderReturnsUnsettledYield() public {
         _fundYield(100 ether);
         bytes32[] memory leaves = new bytes32[](2);
         leaves[0] = _leaf(0, bob, 40 ether);
@@ -321,7 +345,7 @@ contract CampaignMerkleTest is Test {
         (bytes32 root, bytes32[][] memory proofs) = _tree(leaves);
 
         campaign.publishMerkleRound(root, 100 ether);
-        campaign.claimMerkle(0, 0, bob, 40 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 40 ether, proofs[0]);
 
         vm.expectRevert(abi.encodeWithSelector(Campaign.OnlyCreator.selector, alice));
         vm.prank(alice);
@@ -329,29 +353,36 @@ contract CampaignMerkleTest is Test {
 
         uint256 remainder = campaign.reclaimMerkleRemainder(0);
         assertEq(remainder, 60 ether);
-        assertEq(campaign.allocatedYield(), 0);
+        assertEq(campaign.allocatedYield(), 40 ether);
         assertEq(campaign.unallocatedYield(), 60 ether);
+        assertEq(campaign.claimable(bob), 40 ether);
 
         vm.expectRevert(abi.encodeWithSelector(Campaign.MerkleRoundInactive.selector, uint256(0)));
-        campaign.claimMerkle(0, 1, carol, 60 ether, proofs[1]);
+        campaign.settleMerkle(0, 1, carol, 60 ether, proofs[1]);
 
         vm.expectRevert(abi.encodeWithSelector(Campaign.MerkleRoundInactive.selector, uint256(0)));
         campaign.reclaimMerkleRemainder(0);
+
+        campaign.claim(bob);
+        assertEq(token.balanceOf(bob), 40 ether);
+        assertEq(campaign.allocatedYield(), 0);
     }
 
-    function test_ReclaimRevertsWhenFullyClaimed() public {
+    function test_ReclaimRevertsWhenFullySettled() public {
         _fundYield(10 ether);
         bytes32[] memory leaves = new bytes32[](1);
         leaves[0] = _leaf(0, bob, 10 ether);
         (bytes32 root, bytes32[][] memory proofs) = _tree(leaves);
         campaign.publishMerkleRound(root, 10 ether);
-        campaign.claimMerkle(0, 0, bob, 10 ether, proofs[0]);
+        campaign.settleMerkle(0, 0, bob, 10 ether, proofs[0]);
 
         vm.expectRevert(Campaign.NothingToReclaim.selector);
         campaign.reclaimMerkleRemainder(0);
+        assertEq(campaign.claimable(bob), 10 ether);
+        assertEq(campaign.allocatedYield(), 10 ether);
     }
 
-    function test_ThreeAndFourLeafTreeClaims() public {
+    function test_ThreeAndFourLeafTreeSettles() public {
         _fundYield(60 ether);
         bytes32[] memory three = new bytes32[](3);
         three[0] = _leaf(0, bob, 10 ether);
@@ -359,9 +390,9 @@ contract CampaignMerkleTest is Test {
         three[2] = _leaf(2, dave, 30 ether);
         (bytes32 root3, bytes32[][] memory proofs3) = _tree(three);
         campaign.publishMerkleRound(root3, 60 ether);
-        campaign.claimMerkle(0, 0, bob, 10 ether, proofs3[0]);
-        campaign.claimMerkle(0, 1, carol, 20 ether, proofs3[1]);
-        campaign.claimMerkle(0, 2, dave, 30 ether, proofs3[2]);
+        _settleAndClaim(campaign, 0, 0, bob, 10 ether, proofs3[0]);
+        _settleAndClaim(campaign, 0, 1, carol, 20 ether, proofs3[1]);
+        _settleAndClaim(campaign, 0, 2, dave, 30 ether, proofs3[2]);
         assertEq(campaign.allocatedYield(), 0);
 
         _fundYield(100 ether);
@@ -376,10 +407,10 @@ contract CampaignMerkleTest is Test {
         four[3] = _leaf(3, e4, 40 ether);
         (bytes32 root4, bytes32[][] memory proofs4) = _tree(four);
         campaign.publishMerkleRound(root4, 100 ether);
-        campaign.claimMerkle(1, 0, e1, 10 ether, proofs4[0]);
-        campaign.claimMerkle(1, 1, e2, 20 ether, proofs4[1]);
-        campaign.claimMerkle(1, 2, e3, 30 ether, proofs4[2]);
-        campaign.claimMerkle(1, 3, e4, 40 ether, proofs4[3]);
+        _settleAndClaim(campaign, 1, 0, e1, 10 ether, proofs4[0]);
+        _settleAndClaim(campaign, 1, 1, e2, 20 ether, proofs4[1]);
+        _settleAndClaim(campaign, 1, 2, e3, 30 ether, proofs4[2]);
+        _settleAndClaim(campaign, 1, 3, e4, 40 ether, proofs4[3]);
         assertEq(campaign.allocatedYield(), 0);
         assertEq(campaign.merkleRoundCount(), 2);
     }
@@ -395,12 +426,77 @@ contract CampaignMerkleTest is Test {
         assertEq(first, 0);
         assertEq(second, 1);
 
-        campaign.claimMerkle(first, 0, bob, 10 ether, proofs[0]);
+        campaign.settleMerkle(first, 0, bob, 10 ether, proofs[0]);
         assertTrue(campaign.isMerkleClaimed(first, 0));
         assertFalse(campaign.isMerkleClaimed(second, 0));
 
-        campaign.claimMerkle(second, 0, bob, 10 ether, proofs[0]);
+        campaign.settleMerkle(second, 0, bob, 10 ether, proofs[0]);
+        assertEq(campaign.claimable(bob), 20 ether);
+        campaign.claim(bob);
         assertEq(token.balanceOf(bob), 20 ether);
         assertEq(campaign.unallocatedYield(), 10 ether);
+    }
+
+    function test_ClaimAccumulatesAcrossRounds() public {
+        _fundYield(30 ether);
+        bytes32[] memory leaves = new bytes32[](1);
+        leaves[0] = _leaf(0, bob, 10 ether);
+        (bytes32 root, bytes32[][] memory proofs) = _tree(leaves);
+
+        campaign.publishMerkleRound(root, 10 ether);
+        campaign.publishMerkleRound(root, 10 ether);
+        campaign.settleMerkle(0, 0, bob, 10 ether, proofs[0]);
+        campaign.settleMerkle(1, 0, bob, 10 ether, proofs[0]);
+        assertEq(campaign.claimable(bob), 20 ether);
+        assertEq(token.balanceOf(bob), 0);
+
+        uint256 paid = campaign.claim(bob);
+        assertEq(paid, 20 ether);
+        assertEq(token.balanceOf(bob), 20 ether);
+        assertEq(campaign.claimable(bob), 0);
+        assertEq(campaign.allocatedYield(), 0);
+        assertEq(campaign.unallocatedYield(), 10 ether);
+    }
+
+    function test_ClaimRevertsWhenNothingToClaim() public {
+        vm.expectRevert(Campaign.NothingToClaim.selector);
+        campaign.claim(bob);
+
+        vm.expectRevert(Vault.ZeroAddress.selector);
+        campaign.claim(address(0));
+    }
+
+    function test_SettleMerkleBatchCreditsClaimable() public {
+        _fundYield(100 ether);
+        bytes32[] memory leaves = new bytes32[](2);
+        leaves[0] = _leaf(0, bob, 40 ether);
+        leaves[1] = _leaf(1, carol, 60 ether);
+        (bytes32 root, bytes32[][] memory proofs) = _tree(leaves);
+        campaign.publishMerkleRound(root, 100 ether);
+
+        Campaign.MerkleLeaf[] memory batch = new Campaign.MerkleLeaf[](2);
+        batch[0] = Campaign.MerkleLeaf({
+            roundId: 0, index: 0, account: bob, amount: 40 ether, proof: proofs[0]
+        });
+        batch[1] = Campaign.MerkleLeaf({
+            roundId: 0, index: 1, account: carol, amount: 60 ether, proof: proofs[1]
+        });
+
+        uint256 settled = campaign.settleMerkleBatch(batch);
+        assertEq(settled, 100 ether);
+        assertEq(campaign.claimable(bob), 40 ether);
+        assertEq(campaign.claimable(carol), 60 ether);
+        assertEq(token.balanceOf(bob), 0);
+        assertEq(campaign.allocatedYield(), 100 ether);
+
+        campaign.claim(bob);
+        campaign.claim(carol);
+        assertEq(campaign.allocatedYield(), 0);
+    }
+
+    function test_SettleMerkleBatchRevertsWhenEmpty() public {
+        Campaign.MerkleLeaf[] memory batch = new Campaign.MerkleLeaf[](0);
+        vm.expectRevert(Campaign.EmptyMerkleBatch.selector);
+        campaign.settleMerkleBatch(batch);
     }
 }

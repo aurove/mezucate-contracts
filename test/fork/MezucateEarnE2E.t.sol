@@ -67,10 +67,12 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
     function _runFullFlow(uint8 variant) internal {
         // Pre-wrap all Id20 before any warps: alice principal + funder surplus/gauge budget.
         // Repeated Earn deposits after warp underflow inside the live Vault with shimmed BTC/MEZO.
-        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) = _earnDepositAndWrap(variant, alice, 200 ether);
+        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) =
+            _earnDepositAndWrap(variant, alice, 200 ether);
         _earnDepositAndWrap(variant, funder, 50 ether);
 
-        Campaign campaign = Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge))));
+        Campaign campaign =
+            Campaign(factory.create(IERC20(address(id20)), IId20Gauge(address(gauge))));
         assertTrue(factory.isCampaign(address(campaign)));
         assertEq(campaign.creator(), address(this));
         assertEq(address(campaign.gauge()), address(gauge));
@@ -154,14 +156,25 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         assertEq(campaign.allocatedYield(), 20 ether);
         assertEq(id20.balanceOf(address(campaign)), 20 ether);
 
-        // Permissionless: bob can settle schoolA; schoolB self-claims.
+        // Permissionless: bob can settle schoolA; schoolB self-settles then both claim.
         vm.prank(bob);
-        uint256 paidA = campaign.claimMerkle(0, 0, schoolA, 13 ether, proofA);
+        uint256 settledA = campaign.settleMerkle(0, 0, schoolA, 13 ether, proofA);
+        assertEq(settledA, 13 ether);
+        assertEq(campaign.claimable(schoolA), 13 ether);
+        assertEq(id20.balanceOf(schoolA), 0);
+
+        vm.prank(schoolB);
+        uint256 settledB = campaign.settleMerkle(0, 1, schoolB, 7 ether, proofB);
+        assertEq(settledB, 7 ether);
+        assertEq(campaign.allocatedYield(), 20 ether);
+
+        vm.prank(bob);
+        uint256 paidA = campaign.claim(schoolA);
         assertEq(paidA, 13 ether);
         assertEq(id20.balanceOf(schoolA), 13 ether);
 
         vm.prank(schoolB);
-        uint256 paidB = campaign.claimMerkle(0, 1, schoolB, 7 ether, proofB);
+        uint256 paidB = campaign.claim(schoolB);
         assertEq(paidB, 7 ether);
         assertEq(campaign.allocatedYield(), 0);
 
@@ -191,9 +204,11 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
 
         uint256 schoolBefore = id20.balanceOf(schoolA);
         vm.prank(alice);
-        uint256 paidRound1 = campaign.claimMerkle(1, 0, schoolA, 5 ether, emptyProof);
-        uint256 paidRound2 = campaign.claimMerkle(2, 0, schoolA, 3 ether, emptyProof);
-        assertEq(paidRound1 + paidRound2, 8 ether);
+        campaign.settleMerkle(1, 0, schoolA, 5 ether, emptyProof);
+        campaign.settleMerkle(2, 0, schoolA, 3 ether, emptyProof);
+        assertEq(campaign.claimable(schoolA), 8 ether);
+        uint256 paidAccumulated = campaign.claim(schoolA);
+        assertEq(paidAccumulated, 8 ether);
         assertEq(id20.balanceOf(schoolA), schoolBefore + 8 ether);
 
         // --- claimGaugeRewards (best-effort against live gauge) ---
@@ -214,7 +229,8 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
     }
 
     function _runFactoryAndIsolation(uint8 variant) internal {
-        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) = _earnDepositAndWrap(variant, alice, 80 ether);
+        (IAuroveId20Minimal id20, IId20GaugeFork gauge,) =
+            _earnDepositAndWrap(variant, alice, 80 ether);
         _earnDepositAndWrap(variant, funder, 5 ether);
 
         bytes32 salt = keccak256(abi.encodePacked("mezucate-e2e", variant, block.number, variant));
@@ -244,7 +260,11 @@ contract MezucateEarnE2E is MainnetForkFixture, ERC1155Holder {
         assertEq(b.accruedYield(), 0);
     }
 
-    function _merkleLeaf(uint256 index, address account, uint256 amount) internal pure returns (bytes32) {
+    function _merkleLeaf(uint256 index, address account, uint256 amount)
+        internal
+        pure
+        returns (bytes32)
+    {
         return keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
     }
 
