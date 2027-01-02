@@ -43,7 +43,7 @@ interface IERC20 {
 }
 
 /// @notice This is a mock contract of the ERC20 standard for testing purposes only, it SHOULD NOT be used in production.
-/// @notice Includes open deal function to mint tokens to any address. 
+/// @notice Includes open deal function to mint tokens to any address.
 /// @dev Forked from: https://github.com/transmissions11/solmate/blob/0384dbaaa4fcb5715738a9254a7c0a4cb62cf458/src/tokens/ERC20.sol
 contract MockERC20 is IERC20 {
     /*//////////////////////////////////////////////////////////////
@@ -104,15 +104,21 @@ contract MockERC20 is IERC20 {
                                CONSTRUCTOR
     //////////////////////////////////////////////////////////////*/
 
-    constructor(address recipient, uint256 mintAmount, string memory name, string memory symbol, uint8 decimals) {
+    constructor(
+        address recipient,
+        uint256 mintAmount,
+        string memory name,
+        string memory symbol,
+        uint8 decimals
+    ) {
         _name = name;
         _symbol = symbol;
         _decimals = decimals;
 
         INITIAL_CHAIN_ID = _pureChainId();
         INITIAL_DOMAIN_SEPARATOR = computeDomainSeparator();
-        
-		_mint(recipient, mintAmount * 10 ** decimals);
+
+        _mint(recipient, mintAmount * 10 ** decimals);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -136,7 +142,12 @@ contract MockERC20 is IERC20 {
         return true;
     }
 
-    function transferFrom(address from, address to, uint256 amount) public virtual override returns (bool) {
+    function transferFrom(address from, address to, uint256 amount)
+        public
+        virtual
+        override
+        returns (bool)
+    {
         uint256 allowed = _allowance[from][msg.sender]; // Saves gas for limited approvals.
 
         if (allowed != ~uint256(0)) _allowance[from][msg.sender] = _sub(allowed, amount);
@@ -150,10 +161,10 @@ contract MockERC20 is IERC20 {
     }
 
     /*//////////////////////////////////////////////////////////////
-							 DEAL LOGIC
+    			 DEAL LOGIC
     //////////////////////////////////////////////////////////////*/
 
-	function deal(uint256 amount) public virtual {
+    function deal(uint256 amount) public virtual {
         _mint(msg.sender, amount);
     }
 
@@ -165,10 +176,15 @@ contract MockERC20 is IERC20 {
                              EIP-2612 LOGIC
     //////////////////////////////////////////////////////////////*/
 
-    function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)
-        public
-        virtual
-    {
+    function permit(
+        address owner,
+        address spender,
+        uint256 value,
+        uint256 deadline,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) public virtual {
         require(deadline >= block.timestamp, "PERMIT_DEADLINE_EXPIRED");
 
         address recoveredAddress = ecrecover(
@@ -203,13 +219,16 @@ contract MockERC20 is IERC20 {
     }
 
     function DOMAIN_SEPARATOR() public view virtual returns (bytes32) {
-        return _pureChainId() == INITIAL_CHAIN_ID ? INITIAL_DOMAIN_SEPARATOR : computeDomainSeparator();
+        return
+            _pureChainId() == INITIAL_CHAIN_ID ? INITIAL_DOMAIN_SEPARATOR : computeDomainSeparator();
     }
 
     function computeDomainSeparator() internal view virtual returns (bytes32) {
         return keccak256(
             abi.encode(
-                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256(
+                    "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+                ),
                 keccak256(bytes(_name)),
                 keccak256("1"),
                 _pureChainId(),

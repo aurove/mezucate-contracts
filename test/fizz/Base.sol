@@ -207,7 +207,11 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
         knownTokenIds.remove(tokenId);
     }
 
-    function _pickOwnedTokenId(uint256 entropy) internal view returns (uint256 tokenId, bool found) {
+    function _pickOwnedTokenId(uint256 entropy)
+        internal
+        view
+        returns (uint256 tokenId, bool found)
+    {
         uint256 len = knownTokenIds.length();
         if (len == 0) return (0, false);
         uint256 start = entropy % len;
@@ -231,11 +235,16 @@ abstract contract Base is StringUtils, Clamp, Deployer, Math {
     }
 
     function _tokenExists(uint256 tokenId) internal view returns (bool) {
-        (bool ok,) = address(registry).staticcall(abi.encodeWithSignature("ownerOf(uint256)", tokenId));
+        (bool ok,) =
+            address(registry).staticcall(abi.encodeWithSignature("ownerOf(uint256)", tokenId));
         return ok;
     }
 
-    function _merkleLeaf(uint256 index, address account, uint256 amount) internal pure returns (bytes32) {
+    function _merkleLeaf(uint256 index, address account, uint256 amount)
+        internal
+        pure
+        returns (bytes32)
+    {
         return keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))));
     }
 }

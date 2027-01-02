@@ -70,12 +70,9 @@ contract CampaignFactory {
         _initializeAndIndex(campaign, id20_, gauge_, salt);
     }
 
-    function _initializeAndIndex(
-        address campaign,
-        IERC20 id20_,
-        IId20Gauge gauge_,
-        bytes32 salt
-    ) private {
+    function _initializeAndIndex(address campaign, IERC20 id20_, IId20Gauge gauge_, bytes32 salt)
+        private
+    {
         if (address(id20_) == address(0) || address(gauge_) == address(0)) {
             revert ZeroAddress();
         }

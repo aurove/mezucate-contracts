@@ -23,9 +23,7 @@ contract DeployCampaignScript is Script {
             if (salt == bytes32(0)) {
                 campaign = factory.create(IERC20(id20), IId20Gauge(gauge));
             } else {
-                campaign = factory.createDeterministic(
-                    IERC20(id20), IId20Gauge(gauge), salt
-                );
+                campaign = factory.createDeterministic(IERC20(id20), IId20Gauge(gauge), salt);
             }
         }
         vm.stopBroadcast();

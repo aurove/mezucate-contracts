@@ -34,7 +34,7 @@ CampaignFactory
 
 ```bash
 pnpm install --ignore-workspace
-forge build && forge test
+forge fmt --check && forge build && forge test
 pnpm compile   # Hardhat artifacts + typechain (ethers-v6)
 ```
 

@@ -78,15 +78,7 @@ contract MockId20Gauge is IId20Gauge {
         )
     {
         if (revertAccountMetadata) revert AccountMetadataUnavailable();
-        return (
-            activatedOf[account],
-            0,
-            0,
-            0,
-            0,
-            accruedRewardOf[account],
-            claimableOf[account]
-        );
+        return (activatedOf[account], 0, 0, 0, 0, accruedRewardOf[account], claimableOf[account]);
     }
 
     function activate() external override {

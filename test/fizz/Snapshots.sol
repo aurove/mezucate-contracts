@@ -62,8 +62,8 @@ abstract contract Snapshots is Base {
         state.merkleRoundCount = campaign.merkleRoundCount();
 
         if (snapshotTokenId != 0) {
-            (bool ok,) =
-                address(registry).staticcall(abi.encodeWithSignature("ownerOf(uint256)", snapshotTokenId));
+            (bool ok,) = address(registry)
+                .staticcall(abi.encodeWithSignature("ownerOf(uint256)", snapshotTokenId));
             state.positionExists = ok;
             if (ok) {
                 state.positionAmount = registry.amountOf(snapshotTokenId);

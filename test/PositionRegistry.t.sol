@@ -30,7 +30,9 @@ contract PositionRegistryTest is Test {
     }
 
     function test_MintAndReduceOnlyByOwningVault() public {
-        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.OnlyCampaign.selector, address(this)));
+        vm.expectRevert(
+            abi.encodeWithSelector(PositionRegistry.OnlyCampaign.selector, address(this))
+        );
         registry.mint(alice, 1 ether);
 
         vm.prank(vaultA);
@@ -39,7 +41,9 @@ contract PositionRegistryTest is Test {
         assertEq(registry.vaultOf(tokenId), vaultA);
 
         registry.registerCampaign(vaultB);
-        vm.expectRevert(abi.encodeWithSelector(PositionRegistry.WrongVault.selector, vaultA, vaultB));
+        vm.expectRevert(
+            abi.encodeWithSelector(PositionRegistry.WrongVault.selector, vaultA, vaultB)
+        );
         vm.prank(vaultB);
         registry.reduceAmount(tokenId, 1 ether);
 

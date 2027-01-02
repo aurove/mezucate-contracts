@@ -13,9 +13,7 @@ contract ForceSendETH {
 
 /// @notice Represents an actor interacting with the system
 contract Actor {
-    constructor() payable {
-        
-    }
+    constructor() payable {}
 
     receive() external payable {}
 
@@ -25,10 +23,13 @@ contract Actor {
 
     // ――――――――――――――――――― Flash loan borrower ――――――――――――――――――――
 
-    function onFlashLoan(address initiator, address token, uint256 amount, uint256 fee, bytes calldata data)
-        external
-        returns (bytes32)
-    {
+    function onFlashLoan(
+        address initiator,
+        address token,
+        uint256 amount,
+        uint256 fee,
+        bytes calldata data
+    ) external returns (bytes32) {
         // Implement here flash loan logic, if needed
         return keccak256("ERC3156FlashBorrower.onFlashLoan");
     }
@@ -44,10 +45,13 @@ contract Actor {
 
     // ―――――――――――――――――――― ERC-1155 receiver ―――――――――――――――――――――
 
-    function onERC1155Received(address operator, address from, uint256 id, uint256 value, bytes calldata data)
-        external
-        returns (bytes4)
-    {
+    function onERC1155Received(
+        address operator,
+        address from,
+        uint256 id,
+        uint256 value,
+        bytes calldata data
+    ) external returns (bytes4) {
         return this.onERC1155Received.selector;
     }
 

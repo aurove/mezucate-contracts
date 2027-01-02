@@ -12,8 +12,13 @@ interface ILedgerMinimal {
 
     function isApprovedForAll(address account, address operator) external view returns (bool);
 
-    function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes calldata data)
-        external;
+    function safeTransferFrom(
+        address from,
+        address to,
+        uint256 id,
+        uint256 amount,
+        bytes calldata data
+    ) external;
 
     function depositErc20(uint8 variant, uint256 epochs, uint256 amount, address to)
         external

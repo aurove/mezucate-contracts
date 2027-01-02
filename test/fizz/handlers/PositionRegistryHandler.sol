@@ -10,9 +10,12 @@ import {Properties} from "../Properties.sol";
 abstract contract PositionRegistryHandler is Properties {
     // ――――――――――――――――――――――――― Clamped ――――――――――――――――――――――――――
 
-    function positionRegistry_secondary(uint8 selector, uint256 actorSeed, uint256 entropy, address toSeed)
-        public
-    {
+    function positionRegistry_secondary(
+        uint8 selector,
+        uint256 actorSeed,
+        uint256 entropy,
+        address toSeed
+    ) public {
         selector = uint8(selector % 1);
         if (selector == 0) {
             setCurrentActor(actorSeed);
